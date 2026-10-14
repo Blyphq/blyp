@@ -192,7 +192,7 @@ See the [full Clerk integration docs](docs/README.md#clerk-auth) for Next.js, Ex
 - [Better Stack connector](docs/README.md#better-stack-connector)
 - [Sentry connector](docs/README.md#sentry-connector)
 - [HTTP connector](docs/README.md#http-connector)
-- [New Relic connector](docs/README.md#new-relic-connector)
+- [New Relic logs, telemetry, browser/mobile monitoring, and account APIs](docs/connectors/newrelic.md)
 - [OTLP connector](docs/README.md#otlp-connector)
 - [Stability policy](STABILITY.md)
 - [Security policy](SECURITY.md)

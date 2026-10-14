@@ -1,3 +1,9 @@
+import { encodeNewRelicLogs } from '../../connectors/newrelic/log-transport';
+import { limitNewRelicAttributes } from '../../connectors/newrelic/attributes';
+import { validOtelContext } from '../../connectors/newrelic/context';
+import { sendNewRelicHttp } from '../../connectors/newrelic/http-transport';
+import { resolveRedactionConfig, sanitizeLogValue } from '../../shared/redaction';
+import type { LogRecord } from '../../types/core/file-logger';
 import { createWarnOnceLogger } from '../../shared/once';
 import type {
   ConvexLogLevel,
@@ -178,6 +184,34 @@ function buildExportBody(
   record: ConvexOtlpRecord,
   target: NonNullable<ResolvedConvexOtlpConfig['targets']>[number]
 ): string {
+  if (target.newRelic) {
+    const redaction = target.redaction ?? resolveRedactionConfig();
+    const payload = payloadFromRecord(record) as Partial<LogRecord>;
+    let value = sanitizeLogValue({ ...payload, timestamp: record.timestamp, message: record.message, level: record.level }, redaction) as LogRecord;
+    delete value.linkingMetadata;
+    if (target.logOptions?.filter) {
+      const filtered = target.logOptions.filter(value);
+      if (!filtered) return '';
+      value = sanitizeLogValue(filtered, redaction) as LogRecord;
+      delete value.linkingMetadata;
+    }
+    let metadata: Record<string, string> = {};
+    try {
+      metadata = Object.fromEntries(Object.entries(target.getLinkingMetadata?.() ?? {}).filter(([key]) => ['trace.id', 'span.id', 'entity.guid', 'entity.name', 'entity.type', 'hostname'].includes(key)));
+    } catch {}
+    const error = value.error as { name?: string; message?: string; stack?: string } | undefined;
+    return encodeNewRelicLogs([{
+      timestamp: value.timestamp, body: value.message, severityText: severityForLevel(value.level as ConvexLogLevel).text,
+      severityNumber: severityForLevel(value.level as ConvexLogLevel).number as never,
+      spanContext: validOtelContext(value.otelContext) ? value.otelContext : undefined,
+      attributes: limitNewRelicAttributes({ ...metadata, 'blyp.level': value.level, 'blyp.source': 'convex',
+        ...record.attributes, 'blyp.payload': JSON.stringify(value),
+        ...(value.traceId ? { 'blyp.trace_id': value.traceId } : {}),
+        ...(error ? { 'error.class': error.name, 'error.message': error.message, 'error.stack': error.stack } : {}),
+      }, 128, redaction),
+      resourceAttributes: { ...limitNewRelicAttributes(target.resourceAttributes ?? {}, 64, redaction), 'service.name': target.serviceName },
+    }], target.logOptions?.transport === 'log-api');
+  }
   if (target.format === 'http') {
     return buildHttpLogBody(record, target);
   }
@@ -216,8 +250,13 @@ export async function sendOtlpLog(
 
   await Promise.all(targets.map(async (target) => {
     const body = buildExportBody(record, target);
+    if (!body) return;
 
     try {
+      if (target.newRelic && !transport) {
+        await sendNewRelicHttp(body, { endpoint: target.endpoint, headers: target.headers, timeoutMs: target.logOptions?.timeoutMs });
+        return;
+      }
       const result = transport
         ? await transport(body, target.endpoint)
         : await postOtlp({

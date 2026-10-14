@@ -8,6 +8,7 @@ import type {
 } from '../../types/frameworks/solid-start';
 import {
   createRequestTraceId,
+  startRequestTelemetry,
   createRequestScopedLogger,
   createRequestLike,
   emitHttpErrorLog,
@@ -45,10 +46,14 @@ export function createSolidStartLogger(
 ): SolidStartLoggerFactory {
   const shared = resolveServerLogger(config);
 
+  const requestTelemetry = new WeakMap<object, ReturnType<typeof startRequestTelemetry>>();
   return {
     logger: shared.logger,
     middleware: {
       onRequest: async (event) => {
+        const telemetry = startRequestTelemetry(shared, event.request);
+        requestTelemetry.set(event.request, telemetry);
+        telemetry.enter();
         enterRequestContext();
         const traceId = createRequestTraceId();
         const path = extractPathname(event.request.url);
@@ -75,6 +80,7 @@ export function createSolidStartLogger(
         });
       },
       onBeforeResponse: async (event) => {
+        requestTelemetry.get(event.request)?.finish(event.response.status ?? 200);
         return runWithRequestContext(async () => {
           const path = extractPathname(event.request.url);
           const traceId = event.locals.blypTraceId ?? createRequestTraceId();

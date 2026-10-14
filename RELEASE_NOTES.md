@@ -1,3 +1,12 @@
+# 0.1.33 — expanded New Relic integration
+
+- Added US/EU/JP capability configuration, service attributes, explicit environment mapping, Log API/protobuf export, native trace correlation, and bounded delivery with observable failures.
+- Added optional OpenTelemetry traces/metrics, request instrumentation, custom events/direct metrics, browser/React Native SDK bridges, and read-only NerdGraph account APIs through separate entrypoints.
+- Preserved existing logging configuration and backend browser/Expo forwarding. New capabilities require explicit opt-in; account IDs supplement the correct credential type.
+- Removed OTLP-owned process signal/exit handling; applications own shutdown hooks. See [New Relic setup and migration](docs/connectors/newrelic.md).
+- Hardened browser and Convex redaction, Log API envelopes, request-context isolation and abort handling, metric summary validation, and queued flush/shutdown results. Standalone structured loggers now release their owned queues automatically and expose explicit delivery barriers.
+- Verified 510 tests, TypeScript, production/Convex builds, and packed CJS/ESM imports, delivery and worker cleanup.
+
 # 0.1.32 — connector reliability
 
 - Fix automatic PostHog/Sentry connector loading from packed CommonJS and ESM installations. Sender factories are exported through the existing public connector entrypoints; install-time bundle patches are no longer required.

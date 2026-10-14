@@ -872,6 +872,10 @@ function mergeOTLPConnectorConfig(
   const ready = enabled && isAbsoluteHttpUrl(endpoint);
 
   return {
+    resourceAttributes: { ...base?.resourceAttributes, ...override?.resourceAttributes },
+    logOptions: override?.logOptions ?? base?.logOptions,
+    newRelic: override?.newRelic ?? base?.newRelic,
+    getLinkingMetadata: override?.getLinkingMetadata ?? base?.getLinkingMetadata,
     name: override?.name ?? base?.name ?? '',
     enabled,
     mode: override?.mode ?? base?.mode ?? 'auto',
@@ -970,13 +974,19 @@ function mergeConnectorsConfig(
   override: BlypConnectorsConfig | undefined
 ): ResolvedBlypConnectorsConfig {
   const newrelicConfig = base?.newrelic || override?.newrelic
-    ? { ...base?.newrelic, ...override?.newrelic }
+    ? {
+      ...base?.newrelic, ...override?.newrelic,
+      resourceAttributes: { ...base?.newrelic?.resourceAttributes, ...override?.newrelic?.resourceAttributes },
+      logs: { ...base?.newrelic?.logs, ...override?.newrelic?.logs },
+      events: { ...base?.newrelic?.events, ...override?.newrelic?.events },
+      telemetry: { ...base?.newrelic?.telemetry, ...override?.newrelic?.telemetry },
+    }
     : undefined;
   // A resolved base contains the generated endpoint. Recompute that default
   // on region changes while retaining user-specified collector URLs.
-  if (newrelicConfig && override?.newrelic?.region !== undefined
+  if (newrelicConfig && (override?.newrelic?.region !== undefined || override?.newrelic?.logs?.transport !== undefined)
       && override.newrelic.endpoint === undefined && base?.newrelic
-      && base.newrelic.endpoint === resolveNewRelicConnector({ region: base.newrelic.region }, '').endpoint) {
+      && base.newrelic.endpoint === resolveNewRelicConnector({ region: base.newrelic.region, logs: { transport: base.newrelic.logs?.transport } }, '').endpoint) {
     newrelicConfig.endpoint = undefined;
   }
   const newrelic = newrelicConfig
@@ -1056,3 +1066,5 @@ export function resetConfigCache(): void {
   cachedConfig = null;
   warnedKeys.clear();
 }
+
+export type { NewRelicRegion, NewRelicAttributes, NewRelicLogOptions, NewRelicTelemetryOptions } from '../types/core/config';

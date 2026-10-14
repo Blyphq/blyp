@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import type { HonoLoggerConfig } from '../../types/frameworks/hono';
 import {
   createRequestTraceId,
+  startRequestTelemetry,
   createRequestScopedLogger,
   createRequestLike,
   emitHttpErrorLog,
@@ -25,7 +26,8 @@ export function createHonoLogger(config: HonoLoggerConfig = {}): MiddlewareHandl
   const shared = resolveServerLogger(config);
 
   return async (context, next) => {
-    return runWithRequestContext(async () => {
+    const telemetry = startRequestTelemetry(shared, context.req.raw);
+    return telemetry.run(() => runWithRequestContext(async () => {
       const startTime = performance.now();
       const traceId = createRequestTraceId();
       const path = context.req.path || extractPathname(context.req.url);
@@ -45,13 +47,13 @@ export function createHonoLogger(config: HonoLoggerConfig = {}): MiddlewareHandl
         });
         await flushServerLoggerSafely(shared);
 
-        return new Response(null, {
+        return telemetry.response(new Response(null, {
           status: result.status,
           headers: {
             ...result.headers,
             'x-blyp-trace-id': traceId,
           },
-        });
+        }), shared.ingestionPath);
       }
 
       await resolveRequestAuthContext({
@@ -83,55 +85,24 @@ export function createHonoLogger(config: HonoLoggerConfig = {}): MiddlewareHandl
         thrownError = error;
         throw error;
       } finally {
-        if (structuredLogEmitted) {
-          await flushServerLoggerSafely(shared);
-          context.res = withTraceResponseHeader(context.res, traceId);
-          return;
-        }
-
         const responseTime = Math.round(performance.now() - startTime);
-        const request = createRequestLike(
-          context.req.method,
-          context.req.url,
-          context.req.raw.headers
-        );
-        const statusCode = context.res?.status ?? (thrownError ? 500 : 200);
-
-        if (thrownError || isErrorStatus(statusCode)) {
-          if (!shouldSkipErrorLogging(shared, path)) {
-            emitHttpErrorLog(
-              shared.logger,
-              shared.level,
-              request,
-              path,
-              statusCode,
-              responseTime,
-              toErrorLike(thrownError, statusCode),
-              resolveAdditionalProps(shared, context),
-              {
-                error: thrownError,
-              }
-            );
+        const request = createRequestLike(context.req.method, context.req.url, context.req.raw.headers);
+        const statusCode = thrownError ? 500 : context.res.status;
+        if (!structuredLogEmitted) {
+          if (thrownError || isErrorStatus(statusCode)) {
+            if (!shouldSkipErrorLogging(shared, path)) {
+              emitHttpErrorLog(shared.logger, shared.level, request, path, statusCode, responseTime,
+                toErrorLike(thrownError, statusCode), resolveAdditionalProps(shared, context), { error: thrownError });
+            }
+          } else if (!shouldSkipAutoLogging(shared, context, path)) {
+            emitHttpRequestLog(shared.logger, shared.level, request, path, statusCode, responseTime, resolveAdditionalProps(shared, context));
           }
-          await flushServerLoggerSafely(shared);
-          return;
         }
-
-        if (!shouldSkipAutoLogging(shared, context, path)) {
-          emitHttpRequestLog(
-            shared.logger,
-            shared.level,
-            request,
-            path,
-            statusCode,
-            responseTime,
-            resolveAdditionalProps(shared, context)
-          );
-        }
+        if (thrownError) telemetry.finish(500, context.req.routePath, thrownError);
+        else context.res = telemetry.response(withTraceResponseHeader(context.res, traceId), context.req.routePath);
         await flushServerLoggerSafely(shared);
-        context.res = withTraceResponseHeader(context.res, traceId);
       }
-    });
+    })).catch(error => { telemetry.finish(500, context.req.routePath, error); throw error; });
   };
 }
 

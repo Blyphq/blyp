@@ -1,3 +1,4 @@
+import { captureOtelContext } from '../frameworks/shared/otel-context';
 import type { LogRecord } from './file-logger';
 import type { StructuredLogPayload } from './structured-log';
 import { normalizeError } from '../shared/log-value';
@@ -148,6 +149,9 @@ export function buildRecord(
     record.auth = sanitizeLogValue(auth, redaction) as typeof auth;
   }
 
+  const otelContext = captureOtelContext();
+  if (otelContext) record.otelContext = otelContext;
+  else delete record.otelContext;
   return record;
 }
 
@@ -192,6 +196,9 @@ export function buildStructuredRecord(
       ? normalizedPayload.timestamp
       : new Date().toISOString();
 
+  const otelContext = captureOtelContext();
+  if (otelContext) record.otelContext = otelContext;
+  else delete record.otelContext;
   return record;
 }
 

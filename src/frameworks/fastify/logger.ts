@@ -3,6 +3,7 @@ import fp from 'fastify-plugin';
 import type { FastifyLoggerConfig } from '../../types/frameworks/fastify';
 import {
   BLYP_TRACE_HEADER,
+  startRequestTelemetry,
   buildAbsoluteUrl,
   createRequestTraceId,
   createRequestScopedLogger,
@@ -43,7 +44,11 @@ export function createFastifyLogger(
     fastify.decorateRequest('blypStructuredLogEmitted', undefined);
     fastify.decorateRequest('blypClientIngestion', undefined);
 
-    fastify.addHook('onRequest', async (request, reply) => {
+    fastify.addHook('onRequest', (request, reply, done) => {
+      const telemetry = startRequestTelemetry(shared, createRequestLike(request.method, request.url, request.headers));
+      reply.raw.once('finish', () => telemetry.finish(reply.statusCode, request.routeOptions.url, request.blypError));
+      reply.raw.once('close', () => telemetry.finish(reply.raw.writableFinished ? reply.statusCode : 499, request.routeOptions.url, request.blypError));
+      void telemetry.run(async () => {
       enterRequestContext();
       const traceId = createRequestTraceId();
       const path = extractPathname(request.url);
@@ -58,9 +63,7 @@ export function createFastifyLogger(
         path === shared.ingestionPath;
       reply.header(BLYP_TRACE_HEADER, traceId);
 
-      if (request.blypClientIngestion) {
-        return;
-      }
+      if (request.blypClientIngestion) { done(); return; }
 
       await resolveRequestAuthContext({
         config: shared,
@@ -76,6 +79,8 @@ export function createFastifyLogger(
         ),
         source: 'request',
       });
+      done();
+      }).catch(error => { telemetry.finish(500, request.routeOptions.url, error); done(error); });
     });
 
     fastify.addHook('preHandler', async (request) => {

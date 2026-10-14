@@ -18,6 +18,7 @@ import {
   resolveRequestAuthContext,
   resolveServerLogger,
   runWithRequestContext,
+  withRequestTelemetry,
   setActiveRequestTraceId,
   shouldSkipAutoLogging,
   shouldSkipErrorLogging,
@@ -42,7 +43,7 @@ export function createTanStackStartLogger(
   return {
     logger: shared.logger,
     requestMiddleware: async ({ request, context, next }: TanStackStartMiddlewareContext) => {
-      return runWithRequestContext(async () => {
+      return withRequestTelemetry(shared, request, () => runWithRequestContext(async () => {
         const startTime = performance.now();
         const path = extractPathname(request.url);
         const traceId = createRequestTraceId();
@@ -128,11 +129,11 @@ export function createTanStackStartLogger(
           await flushServerLoggerSafely(shared);
           throw error;
         }
-      });
+      }), () => undefined);
     },
     clientLogHandlers: {
       POST: async (request: Request) => {
-        return runWithRequestContext(async () => {
+        return withRequestTelemetry(shared, request, () => runWithRequestContext(async () => {
           const traceId = createRequestTraceId();
           setActiveRequestTraceId(traceId);
           const path = extractPathname(request.url);
@@ -165,7 +166,7 @@ export function createTanStackStartLogger(
               'x-blyp-trace-id': traceId,
             },
           });
-        });
+        }), () => undefined);
       },
     },
   };

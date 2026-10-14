@@ -1,5 +1,5 @@
 import { NEW_RELIC_TARGET_NAME } from './connectors/newrelic/config';
-import type { NewRelicLoggerConfig } from './connectors/newrelic';
+import type { NewRelicLogger, NewRelicLoggerConfig } from './connectors/newrelic';
 import { logger } from './frameworks/standalone';
 import { loadOptionalModule } from './core/optional-module';
 import { getActiveRequestLogger } from './frameworks/shared/request-context';
@@ -28,6 +28,7 @@ import type {
 import type {
   OTLPLogger,
   OTLPLoggerConfig,
+  StructuredOTLPLog,
   OTLPNormalizedRecord,
   OTLPLogSource,
 } from './types/connectors/otlp';
@@ -97,7 +98,7 @@ interface OTLPConnectorModule {
     groupId: string,
     initial?: TFields,
     config?: OTLPLoggerConfig
-  ) => StructuredLog<TFields>;
+  ) => StructuredOTLPLog<TFields>;
   normalizeOTLPRecord: (
     record: LogRecord,
     connector: ResolvedOTLPConnectorConfig,
@@ -715,7 +716,7 @@ export function createStructuredOtlpLogger<
   groupId: string,
   initial?: TFields,
   config?: OTLPLoggerConfig
-): StructuredLog<TFields> {
+): StructuredOTLPLog<TFields> {
   return loadOtlpModule().createStructuredOtlpLogger(groupId, initial, config);
 }
 
@@ -730,18 +731,23 @@ export function createStructuredHttpLogger<
 }
 
 export type { NewRelicLoggerConfig } from './connectors/newrelic';
-export type { OTLPLogger as NewRelicLogger } from './types/connectors/otlp';
+export type { NewRelicLogger } from './connectors/newrelic';
+export type { StructuredOTLPLog } from './types/connectors/otlp';
 
-export function createNewRelicLogger(config: NewRelicLoggerConfig = {}): OTLPLogger {
-  return createOtlpLogger({ ...config, name: NEW_RELIC_TARGET_NAME });
+export function createNewRelicLogger(config: NewRelicLoggerConfig = {}): NewRelicLogger {
+  return createOtlpLogger({ ...config, name: NEW_RELIC_TARGET_NAME }) as NewRelicLogger;
 }
 
 export function createStructuredNewRelicLogger<
   TFields extends Record<string, unknown> = Record<string, unknown>,
->(groupId: string, initial?: TFields, config: NewRelicLoggerConfig = {}): StructuredLog<TFields> {
+>(groupId: string, initial?: TFields, config: NewRelicLoggerConfig = {}): StructuredOTLPLog<TFields> {
   return createStructuredOtlpLogger(groupId, initial, { ...config, name: NEW_RELIC_TARGET_NAME });
 }
 
 export { createErrorCaptureRegistry } from './core/error-capture-registry';
 export type { FlushOptions, ConnectorFlushResult, TelemetryFlushResult } from './connectors/flush';
 export type { ExceptionContext, SerializedException } from './connectors/exception';
+
+export type { NewRelicRegion, NewRelicAttributes, NewRelicLogOptions, NewRelicTelemetryOptions } from './types/core/config';
+
+export { newRelicConfigFromEnv } from './connectors/newrelic/config';

@@ -1,7 +1,10 @@
 import { createJiti } from 'jiti';
 
+// Node's CommonJS eval entrypoint exposes a non-path global __filename to imported ESM.
+const moduleLocation = typeof __filename === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(__filename)
+  ? __filename : import.meta.url;
 const jiti = createJiti(
-  typeof __filename === 'string' ? __filename : import.meta.url,
+  moduleLocation,
   {
     interopDefault: false,
     moduleCache: true,
@@ -44,7 +47,7 @@ export function loadOptionalModule<TModule>(
   try {
     // Source execution uses the source sender. Bundled entrypoints resolve the
     // public conditional export, independent of their location under dist/.
-    const filename = typeof __filename === 'string' ? __filename : new URL(import.meta.url).pathname;
+    const filename = moduleLocation.startsWith('file:') ? new URL(moduleLocation).pathname : moduleLocation;
     const resolvedPath = sourceModulePath && filename.endsWith('/src/core/optional-module.ts')
       ? sourceModulePath : modulePath;
     const loaded = jiti(resolvedPath) as TModule;

@@ -1216,7 +1216,7 @@ The browser and Expo HTTP connector does not send directly to the external targe
 
 ## New Relic Connector
 
-Blyp exports logs to New Relic using its existing OTLP/HTTP pipeline. This includes ordinary and structured logs, framework request/error records, auth context, AI records, and browser/Expo logs forwarded through your backend. Existing redaction runs before export. This integration exports **logs**; it does not install the New Relic APM agent or create native spans, metrics, infrastructure monitoring, or New Relic Errors Inbox events. AI and request traces remain log records with correlation fields.
+Blyp supports logs, optional native OpenTelemetry traces/metrics, custom events, direct metrics, browser and mobile agent bridges, and read-only account queries. Existing log forwarding remains compatible. See the [complete New Relic guide](connectors/newrelic.md) for credentials, SDK setup, request telemetry, runtime support, and migration examples. Infrastructure monitoring and general-purpose APM instrumentation remain owned by official agents.
 
 Install the optional OpenTelemetry dependencies on your server:
 
@@ -1233,7 +1233,7 @@ export default defineConfig({
     newrelic: {
       enabled: true,
       licenseKey: process.env.NEW_RELIC_LICENSE_KEY,
-      region: 'us', // 'eu' for EU accounts
+      region: 'us', // 'eu' or 'jp' for regional accounts
       serviceName: 'web-api',
       mode: 'auto',
     },
@@ -1241,7 +1241,7 @@ export default defineConfig({
 });
 ```
 
-Use a New Relic **ingest license key**, not a user API key. Blyp sends it in the `api-key` header and does not read environment variables automatically. Keep the key in server configuration. The default logs URL is `https://otlp.nr-data.net/v1/logs` (US) or `https://otlp.eu01.nr-data.net/v1/logs` (EU); `endpoint` can override it with a full OTLP/HTTP logs URL for a proxy or collector. See [New Relic's OTLP requirements](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/).
+Use a New Relic **ingest license key**, not a user API key. Blyp sends it in the `api-key` header and does not read environment variables automatically. Keep the key in server configuration. The default logs URL is `https://otlp.nr-data.net/v1/logs` (US), `https://otlp.eu01.nr-data.net/v1/logs` (EU), or `https://otlp.jp.nr-data.net/v1/logs` (JP); `endpoint` can override it with a full OTLP/HTTP logs URL for a proxy or collector. See [New Relic's OTLP requirements](https://docs.newrelic.com/docs/opentelemetry/best-practices/opentelemetry-otlp/).
 
 The connector defaults to disabled. When enabled, it needs a nonempty key and a valid endpoint. `auto` forwards server records; `manual` sends only records explicitly written through the connector API. `connectors.delivery` provides the same optional delivery queue as other OTLP targets. `newrelic` is reserved as the OTLP target name while this preset is configured; avoid defining a second target with that name in `connectors.otlp`.
 
@@ -1276,7 +1276,7 @@ In New Relic, query the service's logs:
 SELECT * FROM Log WHERE `service.name` = 'web-api' SINCE 30 minutes ago
 ```
 
-The log body contains the message. Attributes include `blyp.level`, `blyp.source`, `blyp.type`, `blyp.group_id`, `blyp.trace_id`, HTTP fields, and client session/page fields where available. `blyp.payload` holds the redacted record as JSON, including structured, auth, and AI context. New Relic attribute size limits still apply, so large records may be truncated by the destination.
+The log body contains the message. Attributes include `blyp.level`, `blyp.source`, `blyp.type`, `blyp.group_id`, `blyp.trace_id`, HTTP fields, and client session/page fields where available. `blyp.payload` holds the redacted record as JSON, including structured, auth, and AI context. New Relic attribute limits are applied before export and truncation is marked with `blyp.truncated`. Valid active OpenTelemetry trace/span context is captured when records are created and exported through native correlation fields.
 
 ## OTLP connector
 

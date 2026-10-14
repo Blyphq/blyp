@@ -34,6 +34,8 @@ export default defineConfig([
       'connectors/databuddy': 'src/connectors/databuddy/index.ts',
       'connectors/posthog': 'src/connectors/posthog/index.ts',
       'connectors/newrelic': 'src/connectors/newrelic/index.ts',
+      'connectors/newrelic/telemetry': 'src/connectors/newrelic/telemetry.ts',
+      'connectors/newrelic/api': 'src/connectors/newrelic/api.ts',
       'connectors/otlp': 'src/connectors/otlp/index.ts',
       'connectors/sentry': 'src/connectors/sentry/index.ts',
     },
@@ -88,6 +90,15 @@ export default defineConfig([
       '@opentelemetry/exporter-logs-otlp-http',
       '@opentelemetry/resources',
       '@opentelemetry/sdk-logs',
+      '@opentelemetry/api',
+      '@opentelemetry/sdk-trace-node',
+      '@opentelemetry/sdk-trace-base',
+      '@opentelemetry/sdk-metrics',
+      '@opentelemetry/context-async-hooks',
+      '@opentelemetry/core',
+      '@opentelemetry/exporter-logs-otlp-proto',
+      '@opentelemetry/exporter-trace-otlp-proto',
+      '@opentelemetry/exporter-metrics-otlp-proto',
       'jiti',
       '@farm.js/core',
       '@farm.js/core/observability',
@@ -104,6 +115,9 @@ export default defineConfig([
   },
   {
     entry: {
+      'connectors/newrelic/browser': 'src/connectors/newrelic/browser.ts',
+      'connectors/newrelic/mobile': 'src/connectors/newrelic/mobile.ts',
+      'connectors/newrelic/http': 'src/connectors/newrelic/http.ts',
       client: 'src/frameworks/client/index.ts',
       expo: 'src/frameworks/expo/index.ts',
       workers: 'src/frameworks/workers/index.ts',
@@ -120,7 +134,7 @@ export default defineConfig([
     minify: true,
     treeshake: true,
     platform: 'browser',
-    external: ['expo-network'],
+    external: ['expo-network', '@newrelic/browser-agent/loaders/browser-agent', 'newrelic-react-native-agent'],
   },
   {
     entry: {

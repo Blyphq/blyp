@@ -7,3 +7,7 @@ export type {
   NewRelicConnectorConfig,
   RedactionConfig,
 } from './types/core/config';
+
+export type { NewRelicRegion, NewRelicAttributes, NewRelicLogOptions, NewRelicTelemetryOptions } from './types/core/config';
+
+export { newRelicConfigFromEnv } from './connectors/newrelic/config';

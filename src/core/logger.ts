@@ -302,7 +302,8 @@ function createOTLPRegistryForConfig(config: BlypConfig): OTLPRegistry {
       '@opentelemetry/resources',
       '@opentelemetry/sdk-logs',
     ],
-    '../connectors/otlp/sender'
+    '@blyp/core/otlp',
+    '../connectors/otlp'
   ).createOTLPRegistry(config);
 }
 
@@ -623,7 +624,8 @@ function createLoggerInstance(
   otlp: OTLPRegistry,
   redact: ResolvedRedactionConfig,
   bindings: Record<string, unknown> = {},
-  source: InternalLoggerSource = 'root'
+  source: InternalLoggerSource = 'root',
+  lifecycle: { shutdown?: Promise<TelemetryFlushResult> } = {}
 ): BlypLogger {
   const rawLogger = Object.keys(bindings).length > 0
     ? rootRawLogger.child(bindings)
@@ -709,15 +711,16 @@ function createLoggerInstance(
   const flushAll = async (options: FlushOptions = {}): Promise<TelemetryFlushResult> => {
     // Start every barrier before awaiting sinks, so pre-existing connector work is included.
     const destinations: Record<string, ConnectorFlushResult> = {};
+    const deliveryBarrier = Promise.resolve().then(() => connectorDelivery?.flush());
     const tasks = {
       sink: () => sink.flush(),
-      delivery: () => connectorDelivery?.flush() ?? Promise.resolve(),
+      delivery: () => deliveryBarrier,
       betterstack: () => betterstack.flush(),
       databuddy: () => databuddy.flush(),
       posthog: () => posthog.flush(options),
       sentry: () => sentry.flush(options),
       http: () => http.flush(),
-      otlp: () => otlp.flush(),
+      otlp: async () => { await deliveryBarrier; await otlp.flush(); },
     };
     await Promise.all(Object.entries(tasks).map(async ([name, task]) => {
       const report: { value?: ConnectorFlushResult } = {};
@@ -766,24 +769,29 @@ function createLoggerInstance(
     },
 
     flush: options => flushAll(options),
-    shutdown: async (options = {}) => {
+    shutdown: (options = {}) => lifecycle.shutdown ??= (async () => {
       const start = Date.now();
       const result = await flushAll(options);
-      if (result.status !== 'delivered') return result;
       const remaining = { timeoutMs: Math.max(0, (options.timeoutMs ?? 5000) - (Date.now() - start)) };
       const teardown = await boundedFlush(async () => {
-        await sink.shutdown();
-        await connectorDelivery?.shutdown();
-        const closed = await Promise.all([posthog.shutdown?.(remaining), sentry.shutdown?.(remaining)]);
+        const closed = await Promise.allSettled([
+          () => sink.shutdown(), () => connectorDelivery?.shutdown(), () => otlp.shutdown?.(),
+          () => posthog.shutdown?.(remaining), () => sentry.shutdown?.(remaining),
+        ].map(close => Promise.resolve().then(close)));
         for (const [index, value] of closed.entries()) {
-          if (value) result.destinations[index === 0 ? 'posthog' : 'sentry'] = value;
+          if (index >= 3 && value.status === 'fulfilled' && value.value) {
+            const destination = index === 3 ? 'posthog' : 'sentry';
+            if (result.destinations[destination]?.status === 'delivered' || value.value.status === 'timed_out') result.destinations[destination] = value.value as ConnectorFlushResult;
+          }
         }
+        const rejected = closed.find(value => value.status === 'rejected');
+        if (rejected?.status === 'rejected') throw rejected.reason;
       }, remaining);
       result.destinations.shutdown = teardown;
       const statuses = Object.values(result.destinations).map(value => value.status);
       result.status = statuses.includes('timed_out') ? 'timed_out' : statuses.includes('failed') ? 'failed' : 'delivered';
       return result;
-    },
+    })(),
 
     createStructuredLog: (
       groupId: string,
@@ -808,7 +816,8 @@ function createLoggerInstance(
         otlp,
         redact,
         mergedBindings,
-        source
+        source,
+        lifecycle
       );
     },
 
@@ -838,7 +847,8 @@ function createLoggerInstance(
           otlp,
           redact,
           nextBindings,
-          nextSource
+          nextSource,
+          lifecycle
         );
       },
       writeStructured: (

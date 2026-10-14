@@ -10,6 +10,7 @@ import type {
 import { enterRequestContext } from '../shared/request-context';
 import {
   createRequestTraceId,
+  startRequestTelemetry,
   createRequestScopedLogger,
   emitHttpErrorLog,
   emitHttpRequestLog,
@@ -43,6 +44,7 @@ function createContext(
 }
 
 function buildFactory(shared: ReturnType<typeof resolveServerLogger<NitroLoggerContext>>): NitroLoggerFactory {
+  const requestTelemetry = new WeakMap<NitroEventLike, ReturnType<typeof startRequestTelemetry>>();
   const getLogger = (event: NitroEventLike): BlypLogger => event.context.blypLog ?? shared.logger;
 
   const logSuccess = async (
@@ -115,6 +117,12 @@ function buildFactory(shared: ReturnType<typeof resolveServerLogger<NitroLoggerC
     plugin: async (nitroApp: NitroAppLike) => {
       await nitroApp.hooks.hook('request', async (eventArg: unknown) => {
         const event = eventArg as NitroEventLike;
+        const telemetry = startRequestTelemetry(shared, createNitroRequestLike(event));
+        requestTelemetry.set(event, telemetry);
+        telemetry.enter();
+        const response = event.node?.res as { once?: (event: string, callback: () => void) => void; writableFinished?: boolean; statusCode?: number } | undefined;
+        response?.once?.('finish', () => telemetry.finish(response.statusCode ?? 200));
+        response?.once?.('close', () => telemetry.finish(response.writableFinished ? response.statusCode ?? 200 : 499));
         enterRequestContext();
         const traceId = createRequestTraceId();
         setActiveRequestTraceId(traceId);
@@ -159,6 +167,8 @@ function buildFactory(shared: ReturnType<typeof resolveServerLogger<NitroLoggerC
       });
 
       await nitroApp.hooks.hook('afterResponse', async (eventArg: unknown) => {
+        const event = eventArg as NitroEventLike;
+        requestTelemetry.get(event)?.finish(getNitroStatus(event));
         await flushServerLoggerSafely(shared);
         const state = getNitroState(eventArg as NitroEventLike);
         if (state) {
@@ -168,6 +178,7 @@ function buildFactory(shared: ReturnType<typeof resolveServerLogger<NitroLoggerC
 
       await nitroApp.hooks.hook('error', async (errorArg: unknown, eventArg?: unknown) => {
         if (eventArg && typeof eventArg === 'object') {
+          requestTelemetry.get(eventArg as NitroEventLike)?.finish(500, undefined, errorArg);
           await logError(eventArg as NitroEventLike, errorArg);
           await flushServerLoggerSafely(shared);
         }

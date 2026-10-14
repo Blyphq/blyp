@@ -18,3 +18,4 @@ export {
 export * from './request-logger';
 export * from './trace';
 export * from '../../types/frameworks/shared';
+export { startRequestTelemetry, withRequestTelemetry } from './request-telemetry';

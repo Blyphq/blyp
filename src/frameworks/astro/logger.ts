@@ -18,6 +18,7 @@ import {
   resolveRequestAuthContext,
   resolveServerLogger,
   runWithRequestContext,
+  withRequestTelemetry,
   setActiveRequestTraceId,
   shouldSkipAutoLogging,
   shouldSkipErrorLogging,
@@ -41,7 +42,7 @@ export function createAstroLogger(
   return {
     logger: shared.logger,
     onRequest: async (context, next) => {
-      return runWithRequestContext(async () => {
+      return withRequestTelemetry(shared, context.request, () => runWithRequestContext(async () => {
         const traceId = createRequestTraceId();
         let structuredLogEmitted = false;
         setActiveRequestTraceId(traceId);
@@ -126,10 +127,10 @@ export function createAstroLogger(
           await flushServerLoggerSafely(shared);
           throw error;
         }
-      });
+      }), () => undefined);
     },
     clientLogHandler: async (context: AstroEndpointContext) => {
-      return runWithRequestContext(async () => {
+      return withRequestTelemetry(shared, context.request, () => runWithRequestContext(async () => {
         const traceId = createRequestTraceId();
         setActiveRequestTraceId(traceId);
         context.locals.blypTraceId = traceId;
@@ -163,7 +164,7 @@ export function createAstroLogger(
             'x-blyp-trace-id': traceId,
           },
         });
-      });
+      }), () => undefined);
     },
   };
 }

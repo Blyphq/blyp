@@ -18,6 +18,7 @@ import {
   resolveRequestAuthContext,
   resolveServerLogger,
   runWithRequestContext,
+  withRequestTelemetry,
   setActiveRequestTraceId,
   shouldSkipAutoLogging,
   shouldSkipErrorLogging,
@@ -39,7 +40,7 @@ export function createSvelteKitLogger(
   const shared = resolveServerLogger(config);
 
   const handle: SvelteKitHandle = async ({ event, resolve }) => {
-    return runWithRequestContext(async () => {
+    return withRequestTelemetry(shared, event.request, () => runWithRequestContext(async () => {
       const traceId = createRequestTraceId();
       let structuredLogEmitted = false;
       setActiveRequestTraceId(traceId);
@@ -126,14 +127,14 @@ export function createSvelteKitLogger(
         await flushServerLoggerSafely(shared);
         throw error;
       }
-    });
+    }), () => event.route?.id ?? undefined);
   };
 
   return {
     logger: shared.logger,
     handle,
     clientLogHandler: async (event) => {
-      return runWithRequestContext(async () => {
+      return withRequestTelemetry(shared, event.request, () => runWithRequestContext(async () => {
         const traceId = createRequestTraceId();
         setActiveRequestTraceId(traceId);
         event.locals.blypTraceId = traceId;
@@ -167,7 +168,7 @@ export function createSvelteKitLogger(
             'x-blyp-trace-id': traceId,
           },
         });
-      });
+      }), () => event.route?.id ?? undefined);
     },
   };
 }

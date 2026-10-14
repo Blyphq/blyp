@@ -36,7 +36,7 @@ function isServerRecord(record: LogRecord): boolean {
 function safeStringifyEnvelope(
   envelope: SerializedConnectorJobEnvelope
 ): string {
-  return JSON.stringify(envelope);
+  return JSON.stringify({ ...envelope, payload: envelope.record.newRelicPayload ?? { kind: 'log', value: envelope.record } });
 }
 
 function safeParseEnvelope(value: string): SerializedConnectorJobEnvelope | null {
@@ -335,6 +335,7 @@ export class ConnectorDeliveryManager implements ConnectorDeliveryBinder {
     for (const job of batch) {
       const attemptCount = job.attemptCount + 1;
       if (!failure.retryable || attemptCount >= job.maxAttempts) {
+        job.dispatcher.onDrop?.(job.record, failure.error ?? 'Connector delivery failed');
         durableDeadLetters.push({
           id: job.id,
           connectorType: job.connectorType,
@@ -365,7 +366,7 @@ export class ConnectorDeliveryManager implements ConnectorDeliveryBinder {
         continue;
       }
 
-      const nextAttemptAt = now + computeConnectorRetryDelay(attemptCount, this.config.retry);
+      const nextAttemptAt = now + Math.max(failure.retryAfterMs ?? 0, computeConnectorRetryDelay(attemptCount, this.config.retry));
       if (fromDurable) {
         durableReschedules.push({
           id: job.id,
@@ -545,7 +546,7 @@ export class ConnectorDeliveryManager implements ConnectorDeliveryBinder {
             continue;
           }
 
-          const dispatchKey = row.connectorType === 'otlp' || row.connectorType === 'http'
+          const dispatchKey = row.connectorType === 'otlp' || row.connectorType === 'http' || row.connectorType === 'newrelic'
             ? `${row.connectorType}:${row.connectorTarget ?? ''}`
             : row.connectorType;
           const dispatcher = this.dispatchers.get(dispatchKey);
@@ -675,6 +676,7 @@ export class ConnectorDeliveryManager implements ConnectorDeliveryBinder {
         continue;
       }
 
+      overflowJob.dispatcher.onDrop?.(overflowJob.record, 'Connector queue capacity exceeded');
       this.warnOnce(
         `connector-overflow:${overflowJob.connectorType}:${overflowJob.connectorTarget ?? 'default'}:${index}`,
         `[Blyp] Warning: Connector queue overflow reached ${this.config.memoryBufferSize}. Dropping queued ${overflowJob.connectorType} job.`

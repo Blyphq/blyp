@@ -13,6 +13,8 @@ import {
   onFarmEvent,
 } from '@farm.js/core/observability';
 import type { BlypLogger } from '../../core/logger';
+import { getCurrentRequest } from '@farm.js/core/request';
+import { registerRequestContextResolver } from '../../connectors/newrelic/request-runtime';
 import type { ClientLogger } from '../../types/frameworks/client';
 import type { AuthLogContext } from '../../types/auth';
 import type {
@@ -24,6 +26,7 @@ import type {
 import type { ResolvedServerLogger } from '../../types/frameworks/shared';
 import {
   createRequestLike,
+  startRequestTelemetry,
   createRequestScopedLogger,
   createRequestTraceId,
   emitHttpErrorLog,
@@ -52,6 +55,7 @@ import {
   setFarmJsFallbackLogger,
 } from './request-aware-logger';
 
+const requestTelemetry = new WeakMap<Request, ReturnType<typeof startRequestTelemetry>>();
 const BLYP_LOG_KEY = 'blypLog';
 const BLYP_TRACE_KEY = 'blypTraceId';
 const BLYP_AUTH_KEY = 'blypAuth';
@@ -434,6 +438,7 @@ export function blypPlugin(config: FarmJsLoggerConfig = {}) {
       }
     },
     setup({ lifecycle }) {
+      lifecycle.onShutdown(registerRequestContextResolver(() => requestTelemetry.get(getCurrentRequest())?.context()));
       const unsubscribe = events === false
         ? () => {}
         : onFarmEvent((event) => forwardFarmEvent(shared, events, event));
@@ -442,6 +447,9 @@ export function blypPlugin(config: FarmJsLoggerConfig = {}) {
     },
     runtime: {
       async context(event) {
+        const telemetry = startRequestTelemetry(event.state.shared, event.request);
+        requestTelemetry.set(event.request, telemetry);
+        telemetry.enter();
         enterRequestContext();
         const traceId = getTraceId(event.request, traceHeader);
         setActiveRequestTraceId(traceId);
@@ -475,10 +483,12 @@ export function blypPlugin(config: FarmJsLoggerConfig = {}) {
         return { blypTraceId: traceId, blypLog: boundLogger };
       },
       async before(event: FarmBeforeEvent) {
+        requestTelemetry.get(event.request)?.enter();
         restoreRequestContext(event);
         return await handleBrowserIngestion(event);
       },
       async after(event: FarmAfterEvent) {
+        requestTelemetry.get(event.request)?.finish(event.response.status);
         const { traceId } = restoreRequestContext(event);
         const path = extractPathname(event.request.url);
         const structuredLogEmitted =
@@ -525,6 +535,7 @@ export function blypPlugin(config: FarmJsLoggerConfig = {}) {
         return withTraceHeader(event.response, traceHeader, traceId);
       },
       async error(event: FarmErrorEvent) {
+        requestTelemetry.get(event.request)?.finish(500, undefined, event.error);
         restoreRequestContext(event);
         const path = extractPathname(event.request.url);
         if (

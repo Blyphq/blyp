@@ -20,6 +20,7 @@ import {
   resolveRequestAuthContext,
   resolveServerLogger,
   runWithRequestContext,
+  withRequestTelemetry,
   setActiveRequestTraceId,
   shouldSkipAutoLogging,
   shouldSkipErrorLogging,
@@ -127,7 +128,7 @@ export function createReactRouterLogger(
     setTraceId,
     getTraceId,
     middleware: async (args, next) => {
-      return runWithRequestContext(async () => {
+      return withRequestTelemetry(shared, args.request, () => runWithRequestContext(async () => {
         const startTime = performance.now();
         const path = extractPathname(args.request.url);
         const traceId = createRequestTraceId();
@@ -215,10 +216,10 @@ export function createReactRouterLogger(
           await flushServerLoggerSafely(shared);
           throw error;
         }
-      });
+      }), () => undefined);
     },
     clientLogHandler: async (request: Request) => {
-      return runWithRequestContext(async () => {
+      return withRequestTelemetry(shared, request, () => runWithRequestContext(async () => {
         const traceId = createRequestTraceId();
         setActiveRequestTraceId(traceId);
         const path = extractPathname(request.url);
@@ -252,7 +253,7 @@ export function createReactRouterLogger(
             'x-blyp-trace-id': traceId,
           },
         });
-      });
+      }), () => undefined);
     },
   };
 }

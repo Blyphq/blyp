@@ -98,6 +98,11 @@ export type ConvexLoggerConfig = ConvexLoggerOptions & BlypUserConfig;
 export type ConvexRemoteFormat = 'otlp' | 'http' | 'databuddy';
 
 export interface ResolvedConvexOtlpTarget {
+  redaction?: import('../core/config').ResolvedRedactionConfig;
+  newRelic?: boolean;
+  resourceAttributes?: import('../core/config').NewRelicAttributes;
+  logOptions?: import('../core/config').NewRelicLogOptions;
+  getLinkingMetadata?: () => Record<string, string>;
   name?: string;
   endpoint: string;
   headers: Record<string, string>;

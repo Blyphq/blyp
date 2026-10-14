@@ -132,6 +132,11 @@ describe('package surface', () => {
         posthog: ['dist/connectors/posthog/index.d.ts'],
         otlp: ['dist/connectors/otlp/index.d.ts'],
         newrelic: ['dist/connectors/newrelic/index.d.ts'],
+        'newrelic/telemetry': ['dist/connectors/newrelic/telemetry.d.ts'],
+        'newrelic/api': ['dist/connectors/newrelic/api.d.ts'],
+        'newrelic/http': ['dist/connectors/newrelic/http.d.ts'],
+        'newrelic/browser': ['dist/connectors/newrelic/browser.d.ts'],
+        'newrelic/mobile': ['dist/connectors/newrelic/mobile.d.ts'],
         sentry: ['dist/connectors/sentry/index.d.ts'],
         workers: ['dist/frameworks/workers/index.d.ts'],
         convex: ['dist/frameworks/convex/index.d.ts'],
@@ -303,6 +308,11 @@ describe('package surface', () => {
         import: './dist/connectors/posthog.mjs',
         require: './dist/connectors/posthog.js',
       },
+      './newrelic/telemetry': { types: './dist/connectors/newrelic/telemetry.d.ts', import: './dist/connectors/newrelic/telemetry.mjs', require: './dist/connectors/newrelic/telemetry.js' },
+      './newrelic/api': { types: './dist/connectors/newrelic/api.d.ts', import: './dist/connectors/newrelic/api.mjs', require: './dist/connectors/newrelic/api.js' },
+      './newrelic/http': { types: './dist/connectors/newrelic/http.d.ts', import: './dist/connectors/newrelic/http.mjs', require: './dist/connectors/newrelic/http.js' },
+      './newrelic/browser': { types: './dist/connectors/newrelic/browser.d.ts', import: './dist/connectors/newrelic/browser.mjs', require: './dist/connectors/newrelic/browser.js' },
+      './newrelic/mobile': { types: './dist/connectors/newrelic/mobile.d.ts', import: './dist/connectors/newrelic/mobile.mjs', require: './dist/connectors/newrelic/mobile.js' },
       './newrelic': {
         types: './dist/connectors/newrelic/index.d.ts',
         import: './dist/connectors/newrelic.mjs',
@@ -589,6 +599,36 @@ describe('package surface', () => {
       handler;
     `);
 
+    expect(result.status).toBe(0);
+  });
+
+  it('supports the expanded New Relic entrypoints and credential types', () => {
+    const result = compileFixture(`
+      import { newRelicConfigFromEnv, type NewRelicConnectorConfig } from '@blyp/core/config';
+      import { createNewRelicHttpClient } from '@blyp/core/newrelic/http';
+      import { createNewRelicApiClient } from '@blyp/core/newrelic/api';
+      import { initializeNewRelicTelemetry } from '@blyp/core/newrelic/telemetry';
+      import { attachNewRelicBrowser, createNewRelicBrowserLogger } from '@blyp/core/newrelic/browser';
+      import { attachNewRelicMobile } from '@blyp/core/newrelic/mobile';
+      import { createStructuredNewRelicLogger } from '@blyp/core/newrelic';
+      import { createStructuredNewRelicLogger as createRootStructuredLogger } from '@blyp/core';
+      const config: NewRelicConnectorConfig = { enabled: true, licenseKey: 'ingest', accountId: '123', region: 'jp', events: { enabled: true }, telemetry: { traces: true } };
+      newRelicConfigFromEnv({ NEW_RELIC_ENABLED: 'true' });
+      const structured = createStructuredNewRelicLogger('operation', { started: true }).set({ outcome: 'ok' }).info('event');
+      structured.emit(); structured.flush(); structured.shutdown();
+      createRootStructuredLogger('root-operation').shutdown();
+      const http = createNewRelicHttpClient(config);
+      http.recordMetric({ type: 'count', name: 'requests', value: 1, intervalMs: 1000 });
+      // @ts-expect-error counts require an interval
+      http.recordMetric({ type: 'count', name: 'requests', value: 1 });
+      // @ts-expect-error account API requires a user key
+      createNewRelicApiClient({ licenseKey: 'ingest', accountId: 123 });
+      createNewRelicApiClient({ userApiKey: 'user', accountId: 123 }).listAccounts();
+      initializeNewRelicTelemetry(config).withSpan('operation', () => 1);
+      createNewRelicBrowserLogger({ bridge: attachNewRelicBrowser({ log(message, options) {} }) }).info('hello');
+      attachNewRelicMobile({ logAttributes(attributes) {} }).flush();
+    `);
+    if (result.status !== 0) throw new Error(String(result.stdout || result.stderr));
     expect(result.status).toBe(0);
   });
 

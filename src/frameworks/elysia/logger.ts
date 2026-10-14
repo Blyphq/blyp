@@ -7,6 +7,7 @@ import type {
 } from '../../types/frameworks/elysia';
 import {
   BLYP_TRACE_HEADER,
+  withRequestTelemetry,
   createRequestTraceId,
   createRequestScopedLogger,
   createRequestLike,
@@ -33,7 +34,9 @@ export function createElysiaLogger(
 
   // Keep the implementation value opaque so declaration emit does not expose
   // Elysia's concrete type through this public factory.
+  const matchedRoutes = new WeakMap<Request, string>();
   const plugin = new Elysia({ name: 'logger' })
+    .wrap((handler, request) => (...args: unknown[]) => withRequestTelemetry(shared, request, async () => handler(...args), () => matchedRoutes.get(request)))
     .decorate('log', shared.logger)
     .derive({ as: 'scoped' }, async (ctx) => {
       enterRequestContext();
@@ -43,6 +46,7 @@ export function createElysiaLogger(
         blypStructuredLogEmitted?: boolean;
       };
 
+      if (typeof requestContext.route === 'string') matchedRoutes.set(requestContext.request, requestContext.route);
       requestContext.blypStructuredLogEmitted = false;
       requestContext.blypTraceId = traceId;
       requestContext.set.headers = {

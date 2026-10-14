@@ -1,4 +1,5 @@
 import { NEW_RELIC_TARGET_NAME, resolveNewRelicConnector } from '../../connectors/newrelic/config';
+import { resolveRedactionConfig } from '../../shared/redaction';
 import { createWarnOnceLogger } from '../../shared/once';
 import type {
   BetterStackConnectorConfig,
@@ -551,6 +552,11 @@ export function resolveConvexOtlpTargets(config: ConvexLoggerConfig): ResolvedCo
 
     targets.push({
       name: target.name,
+      ...(target.newRelic ? { redaction: resolveRedactionConfig(config.redact) } : {}),
+      newRelic: target.newRelic,
+      resourceAttributes: target.resourceAttributes,
+      logOptions: target.logOptions,
+      getLinkingMetadata: target.getLinkingMetadata,
       endpoint: target.endpoint,
       headers: connectorOtlpHeaders(target),
       serviceName: target.serviceName ?? fallbackServiceName,

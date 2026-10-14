@@ -1,6 +1,6 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.32",
+  "version": "0.1.33",
   "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
   "keywords": [
     "logger",
@@ -137,6 +137,21 @@
       ],
       "newrelic": [
         "dist/connectors/newrelic/index.d.ts"
+      ],
+      "newrelic/telemetry": [
+        "dist/connectors/newrelic/telemetry.d.ts"
+      ],
+      "newrelic/api": [
+        "dist/connectors/newrelic/api.d.ts"
+      ],
+      "newrelic/browser": [
+        "dist/connectors/newrelic/browser.d.ts"
+      ],
+      "newrelic/mobile": [
+        "dist/connectors/newrelic/mobile.d.ts"
+      ],
+      "newrelic/http": [
+        "dist/connectors/newrelic/http.d.ts"
       ]
     }
   },
@@ -330,6 +345,31 @@
       "types": "./dist/connectors/newrelic/index.d.ts",
       "import": "./dist/connectors/newrelic.mjs",
       "require": "./dist/connectors/newrelic.js"
+    },
+    "./newrelic/telemetry": {
+      "types": "./dist/connectors/newrelic/telemetry.d.ts",
+      "import": "./dist/connectors/newrelic/telemetry.mjs",
+      "require": "./dist/connectors/newrelic/telemetry.js"
+    },
+    "./newrelic/api": {
+      "types": "./dist/connectors/newrelic/api.d.ts",
+      "import": "./dist/connectors/newrelic/api.mjs",
+      "require": "./dist/connectors/newrelic/api.js"
+    },
+    "./newrelic/browser": {
+      "types": "./dist/connectors/newrelic/browser.d.ts",
+      "import": "./dist/connectors/newrelic/browser.mjs",
+      "require": "./dist/connectors/newrelic/browser.js"
+    },
+    "./newrelic/mobile": {
+      "types": "./dist/connectors/newrelic/mobile.d.ts",
+      "import": "./dist/connectors/newrelic/mobile.mjs",
+      "require": "./dist/connectors/newrelic/mobile.js"
+    },
+    "./newrelic/http": {
+      "types": "./dist/connectors/newrelic/http.d.ts",
+      "import": "./dist/connectors/newrelic/http.mjs",
+      "require": "./dist/connectors/newrelic/http.js"
     }
   },
   "files": [
@@ -359,18 +399,27 @@
     "test:published-connectors": "node scripts/reproduce-published-connectors.mjs"
   },
   "devDependencies": {
-    "@farm.js/core": "0.1.0-beta.40",
     "@better-agent/core": "0.1.0-beta.1",
     "@databuddy/sdk": "2.3.29",
+    "@farm.js/core": "0.1.0-beta.40",
     "@logtail/node": "0.5.8",
     "@nestjs/common": "11.1.16",
     "@nestjs/core": "11.1.16",
     "@nestjs/platform-express": "11.1.16",
     "@nestjs/platform-fastify": "11.1.16",
+    "@newrelic/browser-agent": "1.324.0",
     "@opentelemetry/api-logs": "0.206.0",
+    "@opentelemetry/context-async-hooks": "2.6.0",
+    "@opentelemetry/core": "2.6.0",
     "@opentelemetry/exporter-logs-otlp-http": "0.206.0",
+    "@opentelemetry/exporter-logs-otlp-proto": "0.206.0",
+    "@opentelemetry/exporter-metrics-otlp-proto": "0.206.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "0.206.0",
+    "@opentelemetry/otlp-transformer": "0.206.0",
     "@opentelemetry/resources": "2.6.0",
     "@opentelemetry/sdk-logs": "0.206.0",
+    "@opentelemetry/sdk-metrics": "2.6.0",
+    "@opentelemetry/sdk-trace-node": "2.6.0",
     "@sentry/node": "10.43.0",
     "@types/bun": "1.3.11",
     "@types/express": "5.0.6",
@@ -386,7 +435,9 @@
     "posthog-node": "5.28.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
-    "tsup": "8.5.1"
+    "tsup": "8.5.1",
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/sdk-trace-base": "2.6.0"
   },
   "peerDependencies": {
     "@farm.js/core": ">=0.1.0-beta.40 <0.2.0",
@@ -424,7 +475,18 @@
     "rxjs": "^7",
     "@workos-inc/node": "^7",
     "typescript": "^5",
-    "@opentelemetry/api": "^1"
+    "@opentelemetry/api": "^1",
+    "@opentelemetry/exporter-logs-otlp-proto": "^0.206",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.206",
+    "@opentelemetry/exporter-metrics-otlp-proto": "^0.206",
+    "@opentelemetry/sdk-trace-node": "^2",
+    "@opentelemetry/sdk-trace-base": "^2",
+    "@opentelemetry/sdk-metrics": "^2",
+    "@opentelemetry/core": "^2",
+    "@opentelemetry/context-async-hooks": "^2",
+    "@newrelic/browser-agent": "^1",
+    "newrelic-react-native-agent": "^1",
+    "@opentelemetry/otlp-transformer": "0.206.0"
   },
   "peerDependenciesMeta": {
     "@farm.js/core": {
@@ -530,6 +592,39 @@
       "optional": true
     },
     "@opentelemetry/api": {
+      "optional": true
+    },
+    "@opentelemetry/exporter-logs-otlp-proto": {
+      "optional": true
+    },
+    "@opentelemetry/exporter-trace-otlp-proto": {
+      "optional": true
+    },
+    "@opentelemetry/exporter-metrics-otlp-proto": {
+      "optional": true
+    },
+    "@opentelemetry/sdk-trace-node": {
+      "optional": true
+    },
+    "@opentelemetry/sdk-trace-base": {
+      "optional": true
+    },
+    "@opentelemetry/sdk-metrics": {
+      "optional": true
+    },
+    "@opentelemetry/core": {
+      "optional": true
+    },
+    "@opentelemetry/context-async-hooks": {
+      "optional": true
+    },
+    "@newrelic/browser-agent": {
+      "optional": true
+    },
+    "newrelic-react-native-agent": {
+      "optional": true
+    },
+    "@opentelemetry/otlp-transformer": {
       "optional": true
     }
   },

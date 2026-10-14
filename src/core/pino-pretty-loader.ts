@@ -4,7 +4,7 @@ import type { DestinationStream } from 'pino';
 type PinoPrettyFactory = (options: Record<string, unknown>) => DestinationStream;
 
 const requireForPinoPretty = createRequire(
-  typeof __filename === 'string' ? __filename : import.meta.url
+  typeof __filename === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(__filename) ? __filename : import.meta.url
 );
 
 let cachedFactory: PinoPrettyFactory | null = null;

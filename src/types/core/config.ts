@@ -236,23 +236,72 @@ export interface ResolvedSentryConnectorConfig {
   status: 'enabled' | 'missing';
 }
 
-/** New Relic log export over OTLP/HTTP. Credentials stay on the server. */
+export type NewRelicRegion = 'us' | 'eu' | 'jp';
+export type NewRelicAttributes = Record<string, string | number | boolean>;
+
+export interface NewRelicLogOptions {
+  enabled?: boolean;
+  transport?: 'otlp' | 'log-api';
+  protocol?: 'http/json' | 'http/protobuf';
+  endpoint?: string;
+  /** Receives a redacted record. Return null to drop it. Output is redacted again. */
+  filter?: (record: import('./file-logger').LogRecord) => import('./file-logger').LogRecord | null;
+  batchSize?: number;
+  exportIntervalMs?: number;
+  timeoutMs?: number;
+}
+
+export interface NewRelicTelemetryOptions {
+  traces?: boolean;
+  metrics?: boolean;
+  providerMode?: 'owned' | 'external';
+  sampleRate?: number;
+  tracesEndpoint?: string;
+  metricsEndpoint?: string;
+  requestTracing?: boolean;
+  requestMetrics?: boolean;
+  exportIntervalMs?: number;
+  timeoutMs?: number;
+}
+
+/** Server ingest configuration. Browser keys, mobile tokens and user keys use separate APIs. */
 export interface NewRelicConnectorConfig {
   enabled?: boolean;
   mode?: ConnectorMode;
   licenseKey?: string;
-  region?: 'us' | 'eu';
-  /** Full OTLP logs URL, including /v1/logs, for proxies or collectors. */
+  accountId?: string | number;
+  region?: NewRelicRegion;
+  /** Legacy full OTLP logs URL. Never used to derive other signal endpoints. */
   endpoint?: string;
   serviceName?: string;
+  environment?: string;
+  serviceVersion?: string;
+  serviceNamespace?: string;
+  resourceAttributes?: NewRelicAttributes;
+  logs?: NewRelicLogOptions;
+  events?: { enabled?: boolean; endpoint?: string };
+  telemetry?: NewRelicTelemetryOptions;
+  getLinkingMetadata?: () => Record<string, string>;
 }
 
 export interface ResolvedNewRelicConnectorConfig extends ResolvedOTLPConnectorConfig {
   licenseKey?: string;
-  region: 'us' | 'eu';
+  accountId?: number;
+  region: NewRelicRegion;
+  environment?: string;
+  serviceVersion?: string;
+  serviceNamespace?: string;
+  logs?: NewRelicLogOptions;
+  events?: { enabled?: boolean; endpoint?: string };
+  telemetry?: NewRelicTelemetryOptions;
+  capabilities: { logs: boolean; events: boolean; traces: boolean; metrics: boolean };
 }
 
 export interface OTLPConnectorConfig {
+  resourceAttributes?: NewRelicAttributes;
+  logOptions?: NewRelicLogOptions;
+  getLinkingMetadata?: () => Record<string, string>;
+  newRelic?: boolean;
   name: string;
   enabled?: boolean;
   mode?: ConnectorMode;
@@ -263,6 +312,11 @@ export interface OTLPConnectorConfig {
 }
 
 export interface ResolvedOTLPConnectorConfig {
+  redaction?: ResolvedRedactionConfig;
+  resourceAttributes?: NewRelicAttributes;
+  logOptions?: NewRelicLogOptions;
+  getLinkingMetadata?: () => Record<string, string>;
+  newRelic?: boolean;
   name: string;
   enabled: boolean;
   mode: ConnectorMode;

@@ -1,7 +1,8 @@
 import type { LogRecord } from '../../core/file-logger';
 
-export const CONNECTOR_BATCH_DISPATCH = Symbol('blyp.connector.batch-dispatch');
-export const CONNECTOR_DELIVERY_BINDER = Symbol('blyp.connector.delivery-binder');
+// Senders and their owner can be loaded from different ESM/CJS bundles.
+export const CONNECTOR_BATCH_DISPATCH = Symbol.for('blyp.connector.batch-dispatch');
+export const CONNECTOR_DELIVERY_BINDER = Symbol.for('blyp.connector.delivery-binder');
 
 export type QueuedConnectorType =
   | 'betterstack'
@@ -9,7 +10,8 @@ export type QueuedConnectorType =
   | 'http'
   | 'posthog'
   | 'sentry'
-  | 'otlp';
+  | 'otlp'
+  | 'newrelic';
 
 export interface ConnectorDispatchContext {
   source: 'server';
@@ -24,6 +26,7 @@ export interface ConnectorDispatchFailure {
   ok: false;
   retryable: boolean;
   status?: number;
+  retryAfterMs?: number;
   error?: string;
 }
 
@@ -33,6 +36,7 @@ export type ConnectorDispatchResult =
 
 export interface ConnectorBatchDispatcher {
   dispatchKey: string;
+  onDrop?: (record: LogRecord, error: string) => void;
   dispatch(records: LogRecord[], context: ConnectorDispatchContext): Promise<ConnectorDispatchResult>;
 }
 
@@ -51,6 +55,7 @@ export interface ConnectorDeliveryJob {
 }
 
 export interface SerializedConnectorJobEnvelope {
+  payload?: { kind: 'log'; value: LogRecord } | import('../newrelic/http').NewRelicQueuedPayload;
   jobId: string;
   connectorType: QueuedConnectorType;
   connectorTarget?: string;

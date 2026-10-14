@@ -5,6 +5,7 @@ import type {
 } from '../../types/frameworks/express';
 import {
   BLYP_TRACE_HEADER,
+  startRequestTelemetry,
   buildAbsoluteUrl,
   createRequestTraceId,
   createRequestScopedLogger,
@@ -37,7 +38,10 @@ export function createExpressLogger(config: ExpressLoggerConfig = {}): RequestHa
   const shared = resolveServerLogger(config);
 
   return (req, res, next) => {
-    void (async () => {
+    const telemetry = startRequestTelemetry(shared, createRequestLike(req.method, req.originalUrl || req.url || '/', req.headers));
+    res.once('finish', () => telemetry.finish(res.statusCode, req.route?.path, res.locals.blypError));
+    res.once('close', () => telemetry.finish(res.writableFinished ? res.statusCode : 499, req.route?.path, res.locals.blypError));
+    void telemetry.run(async () => {
       enterRequestContext();
       const traceId = createRequestTraceId();
       const path = extractPathname(req.originalUrl || req.url || '/');
@@ -144,7 +148,7 @@ export function createExpressLogger(config: ExpressLoggerConfig = {}): RequestHa
       });
 
       next();
-    })().catch(next);
+    }).catch(error => { telemetry.finish(500, req.route?.path, error); next(error); });
   };
 }
 

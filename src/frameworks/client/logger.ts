@@ -112,6 +112,10 @@ async function sendRemoteLog(
         );
       }
 
+      if (config.connector === 'newrelic' && response.headers.get('x-blyp-newrelic-status') === 'missing') {
+        errorOnce('newrelic-missing', '[Blyp] New Relic connector requested but not configured on the server.');
+      }
+
       if (config.connector === 'sentry' && response.headers.get('x-blyp-sentry-status') === 'missing') {
         errorOnce(
           'sentry-missing',

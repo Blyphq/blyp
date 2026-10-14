@@ -1,6 +1,9 @@
 import type { AuthLogContext } from '../auth';
 
 export interface LogRecord {
+  newRelicPayload?: import('../../connectors/newrelic/http').NewRelicQueuedPayload;
+  otelContext?: { traceId: string; spanId: string; traceFlags: number };
+  linkingMetadata?: Record<string, string>;
   timestamp: string;
   level: string;
   message: string;

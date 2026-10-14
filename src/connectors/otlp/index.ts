@@ -1,3 +1,5 @@
+import { boundedFlush, type FlushOptions } from '../flush';
+import { ConnectorDeliveryManager } from '../delivery/manager';
 import { resolveConfig } from '../../core/config';
 import {
   buildRecord,
@@ -18,20 +20,39 @@ import type {
   OTLPLogger,
   OTLPLoggerConfig,
   OTLPSender,
+  StructuredOTLPLog,
 } from '../../types/connectors/otlp';
 
 export type {
   OTLPLogger,
   OTLPLoggerConfig,
+  StructuredOTLPLog,
 } from '../../types/connectors/otlp';
-export { normalizeOTLPRecord } from './sender';
+export { normalizeOTLPRecord, createOTLPRegistry } from './sender';
 
 function resolveSender(config: OTLPLoggerConfig = { name: '' }): OTLPSender {
-  const registry = createOTLPRegistry(resolveConfig({
-    ...(config.connectors ? { connectors: config.connectors } : {}),
-  }));
-
-  return registry.get(config.name);
+  const resolved = resolveConfig({ ...(config.connectors ? { connectors: config.connectors } : {}) });
+  const registry = createOTLPRegistry(resolved);
+  const sender = registry.get(config.name);
+  if (resolved.connectors.delivery.enabled) {
+    const delivery = new ConnectorDeliveryManager(resolved.connectors.delivery);
+    delivery.bindTarget(sender);
+    const flush = sender.flush.bind(sender);
+    const shutdown = sender.shutdown?.bind(sender);
+    sender.flush = async () => { await delivery.flush(); await flush(); };
+    let shutdownPromise: Promise<void> | undefined;
+    sender.shutdown = () => shutdownPromise ??= (async () => {
+      let failed = false;
+      let failure: unknown;
+      try { await sender.flush(); } catch (error) { failed = true; failure = error; }
+      // A failed barrier must not leave the durable worker or transport alive.
+      const teardown = await Promise.allSettled([delivery.shutdown(), Promise.resolve().then(() => shutdown?.())]);
+      if (failed) throw failure;
+      const rejected = teardown.find(result => result.status === 'rejected');
+      if (rejected?.status === 'rejected') throw rejected.reason;
+    })();
+  }
+  return sender;
 }
 
 function createOTLPLoggerInstance(
@@ -92,8 +113,8 @@ function createOTLPLoggerInstance(
     table: (message: string, data?: unknown) => {
       writeRecord('table', message, data === undefined ? [] : [data]);
     },
-    flush: () => sender.flush(),
-    shutdown: () => sender.flush(),
+    flush: options => sender.name === 'newrelic' ? boundedFlush(() => sender.flush(), options) : sender.flush(),
+    shutdown: options => sender.name === 'newrelic' ? boundedFlush(() => sender.shutdown?.() ?? sender.flush(), options) : sender.shutdown?.() ?? sender.flush(),
     createStructuredLog: (
       groupId: string,
       initial?: Record<string, unknown>
@@ -122,12 +143,20 @@ export function createStructuredOtlpLogger<
   groupId: string,
   initial?: TFields,
   config?: OTLPLoggerConfig
-): StructuredLog<TFields> {
-  const sender = resolveSender(config ?? { name: '' });
+): StructuredOTLPLog<TFields> {
+  let sender: OTLPSender | undefined;
+  let closed = false;
+  let closing: Promise<void> | undefined;
+  const close = () => {
+    closed = true;
+    return closing ??= Promise.resolve().then(() => sender?.shutdown?.() ?? sender?.flush());
+  };
 
-  return createStructuredLog(groupId, {
+  const structured = createStructuredLog(groupId, {
     initialFields: initial,
     write: (payload, message) => {
+      if (closed) throw new Error('Structured OTLP logger is shut down');
+      sender = resolveSender(config ?? { name: '' });
       sender.send(
         buildStructuredRecord(
           resolveStructuredWriteLevel(payload.level),
@@ -140,6 +169,13 @@ export function createStructuredOtlpLogger<
           warnIfUnavailable: true,
         }
       );
+      // Structured logs emit once. Release their private queue/provider even
+      // when callers retain only the emitted payload and do not await a barrier.
+      void close().catch(() => console.warn('[Blyp] Structured OTLP log delivery failed'));
     },
-  }) as StructuredLog<TFields>;
+  });
+  return Object.assign(structured, {
+    flush: (options?: FlushOptions) => boundedFlush(() => closing ?? sender?.flush() ?? Promise.resolve(), options),
+    shutdown: (options?: FlushOptions) => boundedFlush(close, options),
+  }) as StructuredOTLPLog<TFields>;
 }

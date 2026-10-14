@@ -1,3 +1,4 @@
+import { gunzipSync, strFromU8 } from 'fflate';
 import fs from 'fs';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { DEFAULT_CONFIG, mergeBlypConfig, resetConfigCache } from '../src/core/config';
@@ -76,12 +77,14 @@ describe('New Relic connector', () => {
     auto.info('skip auto');
     const manual = createNewRelicLogger({ connectors });
     manual.child({ requestId: 'r1' }).error('manual error');
-    createStructuredNewRelicLogger('ai_call', { model: 'example' }, { connectors }).emit();
+    const structured = createStructuredNewRelicLogger('ai_call', { model: 'example' }, { connectors });
+    structured.emit();
     await manual.flush();
+    expect((await structured.flush()).status).toBe('delivered');
     expect(emitted).toHaveLength(2);
     expect(emitted[0]?.severityText).toBe('error');
     expect(String(emitted[1]?.attributes['blyp.payload'])).toContain('example');
-    expect(flushes).toBe(1);
+    expect(flushes).toBe(2);
     await auto.flush();
   });
 
@@ -152,7 +155,7 @@ describe('New Relic connector', () => {
   it('sends a real OTLP HTTP request with the New Relic authentication header', async () => {
     let received: { key: string | null; body: any; path: string } | undefined;
     const server = Bun.serve({ port: 0, async fetch(request) {
-      received = { key: request.headers.get('api-key'), body: await request.json(), path: new URL(request.url).pathname };
+      received = { key: request.headers.get('api-key'), body: JSON.parse(request.headers.get('content-encoding') === 'gzip' ? strFromU8(gunzipSync(new Uint8Array(await request.arrayBuffer()))) : await request.text()), path: new URL(request.url).pathname };
       return Response.json({});
     } });
     try {

@@ -3,6 +3,7 @@ import type { BlypErrorLike } from '../shared/errors';
 export type HeaderRecord = Record<string, string | string[] | undefined>;
 
 export interface RequestLike {
+  signal?: AbortSignal;
   method: string;
   url: string;
   headers?: Headers | HeaderRecord | { get(name: string): string | null };

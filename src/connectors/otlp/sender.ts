@@ -1,3 +1,10 @@
+import { context, trace } from '@opentelemetry/api';
+import { loadOptionalModule } from '../../core/optional-module';
+import { validOtelContext } from '../newrelic/context';
+import { limitNewRelicAttributes } from '../newrelic/attributes';
+import { createNewRelicLogTransport } from '../newrelic/log-transport';
+import { NewRelicDeliveryError } from '../newrelic/http-transport';
+import { sanitizeLogValue, resolveRedactionConfig } from '../../shared/redaction';
 import { SeverityNumber } from '@opentelemetry/api-logs';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
@@ -47,8 +54,10 @@ const warnOnce = createErrorOnceLogger(warnedKeys);
 export function normalizeOTLPRecord(
   record: LogRecord,
   connector: ResolvedOTLPConnectorConfig,
-  source: OTLPLogSource = 'server'
+  source: OTLPLogSource = 'server',
+  linkingMetadata?: Record<string, string>
 ): OTLPNormalizedRecord {
+  if (connector.newRelic) record = sanitizeLogValue(record, connector.redaction ?? resolveRedactionConfig()) as LogRecord;
   const severity = resolveSeverity(record.level);
   const body = typeof record.message === 'string' ? record.message : String(record.message);
   const recordType = getRecordType(record);
@@ -89,12 +98,21 @@ export function normalizeOTLPRecord(
   for (const [k, v] of ifTruthy) if (v) attributes[k] = v;
   for (const [k, v] of ifDefined) if (v !== undefined) attributes[k] = v;
 
+  const error = getRecordError(record);
+  if (error) {
+    if (error.name) attributes['error.class'] = error.name;
+    if (error.message) attributes['error.message'] = error.message;
+    if (error.stack) attributes['error.stack'] = error.stack;
+  }
+  const spanContext = validOtelContext(record.otelContext) ? record.otelContext : undefined;
   return {
+    timestamp: record.timestamp, spanContext,
     body,
     severityText: severity.text,
     severityNumber: severity.number,
-    attributes,
+    attributes: connector.newRelic ? limitNewRelicAttributes({ ...linkingMetadata, ...attributes }, 128, connector.redaction) : attributes,
     resourceAttributes: {
+      ...(connector.newRelic ? limitNewRelicAttributes(connector.resourceAttributes ?? {}, 64, connector.redaction) : connector.resourceAttributes),
       'service.name': connector.serviceName,
     },
   };
@@ -119,25 +137,9 @@ function resolveSeverity(level: string): { text: string; number: SeverityNumber 
   }
 }
 
-function registerShutdownHooks(key: string, shutdown: () => Promise<void>): void {
-  const handlers: Array<NodeJS.Signals | 'beforeExit'> = ['beforeExit', 'SIGINT', 'SIGTERM'];
-
-  for (const event of handlers) {
-    process.once(event, async () => {
-      try {
-        await shutdown();
-      } catch (error) {
-        warnOnce(
-          `${key}:shutdown`,
-          '[Blyp] Failed to flush OTLP logs during shutdown.',
-          error
-        );
-      }
-      if (event !== 'beforeExit') {
-        process.exit(0);
-      }
-    });
-  }
+function getRecordError(record: LogRecord): { name?: string; message?: string; stack?: string } | undefined {
+  const error = record.error ?? (record.data as { error?: unknown } | undefined)?.error;
+  return error && typeof error === 'object' ? error as { name?: string; message?: string; stack?: string } : undefined;
 }
 
 function resolveTransportHeaders(
@@ -157,12 +159,37 @@ function resolveTransportHeaders(
 function createDefaultTransport(
   connector: ResolvedOTLPConnectorConfig
 ): OTLPTransport {
-  const exporter = new OTLPLogExporter({
+  if (connector.newRelic) {
+    if (connector.logOptions?.protocol !== 'http/protobuf' || connector.logOptions.transport === 'log-api') return createNewRelicLogTransport(connector);
+    const { ProtobufLogsSerializer } = loadOptionalModule<typeof import('@opentelemetry/otlp-transformer')>('otel-transformer', ['@opentelemetry/otlp-transformer'], '@opentelemetry/otlp-transformer');
+    const hrTime = (timestamp: number): [number, number] => [Math.floor(timestamp / 1000), Math.round((timestamp % 1000) * 1_000_000)];
+    return createNewRelicLogTransport(connector, {
+      contentType: 'application/x-protobuf',
+      encode(records) {
+        return ProtobufLogsSerializer.serializeRequest(records.map(record => ({
+          hrTime: hrTime(Date.parse(record.timestamp ?? '') || Date.now()), hrTimeObserved: hrTime(Date.now()),
+          spanContext: record.spanContext, body: record.body, severityNumber: record.severityNumber, severityText: record.severityText,
+          attributes: record.attributes as never, resource: resourceFromAttributes(record.resourceAttributes as never),
+          instrumentationScope: { name: 'blyp.newrelic' }, droppedAttributesCount: 0,
+        })))!;
+      },
+      validateResponse(bytes) {
+        if (!bytes.length) return;
+        const response = ProtobufLogsSerializer.deserializeResponse(bytes);
+        if (Number(response.partialSuccess?.rejectedLogRecords ?? 0) > 0) throw new NewRelicDeliveryError(200);
+      },
+    });
+  }
+  const Exporter = OTLPLogExporter;
+  const exporter = new Exporter({
     url: connector.endpoint,
     headers: resolveTransportHeaders(connector),
+    timeoutMillis: connector.logOptions?.timeoutMs ?? 5000,
+    compression: 'gzip' as never,
   });
   const provider = new LoggerProvider({
     resource: resourceFromAttributes({
+      ...connector.resourceAttributes,
       'service.name': connector.serviceName,
     }),
     processors: [new BatchLogRecordProcessor(exporter)],
@@ -172,6 +199,8 @@ function createDefaultTransport(
   return {
     emit(payload: OTLPNormalizedRecord) {
       logger.emit({
+        timestamp: payload.timestamp ? new Date(payload.timestamp) : undefined,
+        context: payload.spanContext ? trace.setSpanContext(context.active(), payload.spanContext) : undefined,
         body: payload.body,
         severityText: payload.severityText,
         severityNumber: payload.severityNumber,
@@ -209,6 +238,9 @@ function resolveConnectors(
       isAbsoluteHttpUrl(endpoint);
 
     return {
+      redaction: isBlypConfig(config) ? resolveRedactionConfig(config.redact) : undefined,
+      resourceAttributes: connector.resourceAttributes, logOptions: connector.logOptions,
+      getLinkingMetadata: connector.getLinkingMetadata, newRelic: connector.newRelic,
       name: connector.name,
       enabled,
       mode: connector.mode ?? 'auto',
@@ -279,11 +311,13 @@ function createSender(connector: ResolvedOTLPConnectorConfig): OTLPSender {
     createDefaultTransport(transportConnector);
 
   let deliveryBinder: ConnectorDeliveryBinder | null = null;
+  let droppedError: Error | undefined;
+  let shutdownPromise: Promise<void> | undefined;
 
   const dispatchBatch = async (records: LogRecord[]): Promise<ConnectorDispatchResult> => {
     try {
       await Promise.all(records.map((record) => {
-        return Promise.resolve(transport.emit(normalizeOTLPRecord(record, connector, 'server')));
+        return Promise.resolve(transport.emit(normalizeOTLPRecord(record, connector, 'server', record.linkingMetadata)));
       }));
       if (transport.flush) {
         await transport.flush();
@@ -292,8 +326,8 @@ function createSender(connector: ResolvedOTLPConnectorConfig): OTLPSender {
     } catch (error) {
       return {
         ok: false,
-        retryable: true,
-        error: error instanceof Error ? error.message : String(error),
+        retryable: error instanceof NewRelicDeliveryError ? error.retryable : true,
+        error: connector.newRelic ? 'New Relic log export failed' : error instanceof Error ? error.message : String(error),
       };
     }
   };
@@ -307,13 +341,31 @@ function createSender(connector: ResolvedOTLPConnectorConfig): OTLPSender {
     endpoint: connector.endpoint,
     status: connector.status,
     send(record: LogRecord, options: OTLPSendOptions = {}) {
+      // Only the explicit APM callback can populate reserved linking fields.
+      record = { ...record };
+      delete record.linkingMetadata;
+      let linkingMetadata: Record<string, string> | undefined;
+      if (connector.getLinkingMetadata) {
+        try {
+          const metadata = connector.getLinkingMetadata();
+          const allowed = ['trace.id', 'span.id', 'entity.guid', 'entity.name', 'entity.type', 'hostname'];
+          linkingMetadata = Object.fromEntries(Object.entries(metadata).filter(([key, value]) => allowed.includes(key) && typeof value === 'string'));
+        } catch { warnOnce(`${key}:metadata`, '[Blyp] New Relic linking metadata callback failed'); }
+      }
+      if (connector.logOptions?.filter) {
+        const filtered = connector.logOptions.filter(record);
+        if (!filtered) return;
+        record = sanitizeLogValue(filtered, connector.redaction ?? resolveRedactionConfig()) as LogRecord;
+      }
+      delete record.linkingMetadata;
+      if (linkingMetadata) record.linkingMetadata = linkingMetadata;
       if ((options.source ?? 'server') !== 'client' && deliveryBinder) {
         deliveryBinder.enqueue('otlp', record, sender[CONNECTOR_BATCH_DISPATCH]!, connector.name);
         return;
       }
 
       const source = options.source ?? 'server';
-      const normalized = normalizeOTLPRecord(record, connector, source);
+      const normalized = normalizeOTLPRecord(record, connector, source, linkingMetadata);
 
       try {
         const result = transport.emit(normalized);
@@ -335,11 +387,13 @@ function createSender(connector: ResolvedOTLPConnectorConfig): OTLPSender {
       }
     },
     async flush() {
+      if (droppedError) throw droppedError;
       try {
         if (transport.flush) {
           await transport.flush();
         }
       } catch (error) {
+        if (connector.newRelic) throw error;
         warnOnce(
           `otlp-flush:${key}`,
           `[Blyp] Failed to flush OTLP logs for target "${connector.name}".`,
@@ -347,8 +401,10 @@ function createSender(connector: ResolvedOTLPConnectorConfig): OTLPSender {
         );
       }
     },
+    shutdown: () => shutdownPromise ??= Promise.resolve().then(() => transport.shutdown ? transport.shutdown() : transport.flush?.()),
     [CONNECTOR_BATCH_DISPATCH]: {
       dispatchKey: `otlp:${connector.name}`,
+      onDrop: () => { if (connector.newRelic) droppedError = new Error('New Relic log delivery exhausted retries'); },
       dispatch: (records) => dispatchBatch(records),
     },
     [CONNECTOR_DELIVERY_BINDER](binder: ConnectorDeliveryBinder | null) {
@@ -382,9 +438,11 @@ export function createOTLPRegistry(
     async flush() {
       await Promise.all(Array.from(senders.values()).map((sender) => sender.flush()));
     },
+    async shutdown() {
+      await Promise.all(Array.from(senders.values()).map((sender) => sender.shutdown?.()));
+    },
   };
 
-  registerShutdownHooks('otlp-registry', () => registry.flush());
 
   return registry;
 }

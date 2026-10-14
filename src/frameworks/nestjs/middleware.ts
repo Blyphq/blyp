@@ -1,6 +1,7 @@
 import { Inject, Injectable, type NestMiddleware } from '@nestjs/common';
 import {
   BLYP_TRACE_HEADER,
+  startRequestTelemetry,
   createRequestTraceId,
   createRequestScopedLogger,
   handleClientLogIngestion,
@@ -37,7 +38,13 @@ export class BlypNestMiddleware implements NestMiddleware {
     response: unknown,
     next: (error?: unknown) => void
   ): void {
-    void (async () => {
+    const telemetry = startRequestTelemetry(this.state, buildNestRequestLike(request));
+    const req = request as { route?: { path?: string } };
+    const res = response as { raw?: unknown; statusCode?: number; writableFinished?: boolean; once?: (event: string, callback: () => void) => void };
+    const raw = (res.raw ?? res) as typeof res;
+    raw.once?.('finish', () => telemetry.finish(res.statusCode ?? raw.statusCode ?? 200, req.route?.path));
+    raw.once?.('close', () => telemetry.finish(raw.writableFinished ? res.statusCode ?? raw.statusCode ?? 200 : 499, req.route?.path));
+    void telemetry.run(async () => {
       enterRequestContext();
       const traceId = createRequestTraceId();
       const path = getNestRequestPath(request);
@@ -90,7 +97,7 @@ export class BlypNestMiddleware implements NestMiddleware {
       setNestRequestStartTime(request, performance.now());
 
       next();
-    })().catch(next);
+    }).catch(error => { telemetry.finish(500, req.route?.path, error); next(error); });
   }
 
   private async handleClientLogRequest(
