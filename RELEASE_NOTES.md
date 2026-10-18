@@ -1,3 +1,10 @@
+# 0.1.34 — Eve agent tracing
+
+- Added `@blyp/core/ai/eve` with `blypHook()` for one aggregated AI trace per Eve turn, including tools, asynchronous tasks, model usage, event timing, outcomes, and session lineage.
+- Preserves bounded, sanitized turn state across Eve workflow execution boundaries. Captured content remains disabled by default; raw provider payloads are unavailable.
+- Requires optional Eve `~0.80.1` and Node.js 24+. Eve requires AI SDK 7; Blyp's separate Vercel middleware remains on SDK 6. Existing entrypoints do not load Eve.
+- Delivery remains best effort; emission and Eve's state checkpoint do not provide exactly-once guarantees.
+
 # 0.1.33 — expanded New Relic integration
 
 - Added US/EU/JP capability configuration, service attributes, explicit environment mapping, Log API/protobuf export, native trace correlation, and bounded delivery with observable failures.

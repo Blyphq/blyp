@@ -1,6 +1,6 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.33",
+  "version": "0.1.34",
   "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
   "keywords": [
     "logger",
@@ -152,6 +152,9 @@
       ],
       "newrelic/http": [
         "dist/connectors/newrelic/http.d.ts"
+      ],
+      "ai/eve": [
+        "dist/ai/eve/index.d.ts"
       ]
     }
   },
@@ -370,6 +373,11 @@
       "types": "./dist/connectors/newrelic/http.d.ts",
       "import": "./dist/connectors/newrelic/http.mjs",
       "require": "./dist/connectors/newrelic/http.js"
+    },
+    "./ai/eve": {
+      "types": "./dist/ai/eve/index.d.ts",
+      "import": "./dist/ai/eve.mjs",
+      "require": "./dist/ai/eve.js"
     }
   },
   "files": [
@@ -396,7 +404,8 @@
     "lint": "bun run type-check",
     "clean": "rm -rf dist .log",
     "test:packed-connectors": "node scripts/test-packed-connectors.mjs",
-    "test:published-connectors": "node scripts/reproduce-published-connectors.mjs"
+    "test:published-connectors": "node scripts/reproduce-published-connectors.mjs",
+    "test:packed-eve": "node scripts/test-packed-eve.mjs"
   },
   "devDependencies": {
     "@better-agent/core": "0.1.0-beta.1",
@@ -427,6 +436,7 @@
     "better-auth": "1.6.5",
     "convex": "1.39.1",
     "elysia": "1.4.27",
+    "eve": "0.80.1",
     "expo-network": "55.0.8",
     "express": "5.2.1",
     "fastify": "5.8.4",
@@ -460,7 +470,7 @@
     "@solidjs/start": "^1",
     "@sveltejs/kit": "^2",
     "@tanstack/react-start": "^1",
-    "ai": "^6",
+    "ai": "^6 || ^7",
     "astro": "^6",
     "drizzle-orm": "^0.36 || ^0.37 || ^0.38 || ^0.39 || ^0.40",
     "elysia": "^1.4.27",
@@ -486,7 +496,8 @@
     "@opentelemetry/context-async-hooks": "^2",
     "@newrelic/browser-agent": "^1",
     "newrelic-react-native-agent": "^1",
-    "@opentelemetry/otlp-transformer": "0.206.0"
+    "@opentelemetry/otlp-transformer": "0.206.0",
+    "eve": "~0.80.1"
   },
   "peerDependenciesMeta": {
     "@farm.js/core": {
@@ -625,6 +636,9 @@
       "optional": true
     },
     "@opentelemetry/otlp-transformer": {
+      "optional": true
+    },
+    "eve": {
       "optional": true
     }
   },

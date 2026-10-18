@@ -91,3 +91,6 @@ The test suite covers:
 - NDJSON persistence and rotation
 - Config bootstrapping
 - `ignorePaths` and `includePaths` matching
+# Eve connector validation
+
+`bun test tests/ai-eve.test.ts` exercises aggregation and JSON state restoration against Eve's pinned context container. `bun run test:packed-eve` requires Node.js 24+, builds and packs Blyp, installs an isolated Eve 0.80.1 / AI SDK 7 fixture, checks ESM/CommonJS and declarations, and runs a real deterministic Eve runtime eval across model/tool steps and consecutive turns, plus JSON recovery in a fresh process. It also verifies unrelated entrypoints without Eve installed. The fixture makes no provider requests and uses no model credentials.

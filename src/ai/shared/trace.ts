@@ -291,6 +291,21 @@ export function resolveBlypProviderOptions(options: BlypProviderOptions = {}): B
   return resolveBlypModelOptions(options);
 }
 
+// Serializable execution data only: loggers, options and callbacks stay local.
+export type SDKTraceSnapshot = Pick<MutableSDKTrace,
+  'traceId' | 'provider' | 'model' | 'operation' | 'metadata' | 'request' |
+  'usage' | 'finishReason' | 'input' | 'output' | 'reasoning' | 'toolCalls' |
+  'events' | 'startedAt' | 'firstChunkAt' | 'capture' | 'streamed' | 'truncated'>;
+
+export function snapshotSDKTrace(state: MutableSDKTrace): SDKTraceSnapshot {
+  const { traceId, provider, model, operation, metadata, request, usage, finishReason,
+    input, output, reasoning, toolCalls, events, startedAt, firstChunkAt, capture,
+    streamed, truncated } = state;
+  return { traceId, provider, model, operation, metadata, request, usage, finishReason,
+    input, output, reasoning, toolCalls, events, startedAt, firstChunkAt, capture,
+    streamed, truncated };
+}
+
 export function createSDKTraceState(options: {
   provider: BlypAIProvider;
   sdk: Exclude<BlypAISDK, 'ai-sdk'>;
@@ -300,10 +315,11 @@ export function createSDKTraceState(options: {
   request: unknown;
   streamed: boolean;
   config: BlypResolvedModelOptions;
+  snapshot?: SDKTraceSnapshot;
 }): { state: MutableSDKTrace; context: BlypSDKContext } {
   const logger = options.config.logger ?? getActiveRequestLogger() ?? rootLogger;
-  const traceId = createTraceId();
-  const startedAt = sdkNowIso();
+  const traceId = options.snapshot?.traceId ?? createTraceId();
+  const startedAt = options.snapshot?.startedAt ?? sdkNowIso();
   const state: MutableSDKTrace = {
     traceId,
     provider: options.provider,
@@ -322,16 +338,17 @@ export function createSDKTraceState(options: {
     capture: { ...options.config.capture },
     streamed: options.streamed,
     truncated: false,
+    ...options.snapshot,
   };
 
   const context: BlypSDKContext = {
-    traceId,
+    traceId: state.traceId,
     provider: state.provider,
     sdk: state.sdk,
     operation: state.operation,
     method: state.method,
     logger,
-    metadata: state.metadata,
+    get metadata() { return state.metadata; },
     request: state.request,
     get response() {
       return state.response;
@@ -524,7 +541,7 @@ function finalizeSDKTools(state: MutableSDKTrace): BlypLLMTrace['tools'] | undef
 export async function finalizeSDKTrace(
   state: MutableSDKTrace,
   context: BlypSDKContext,
-  options?: { error?: unknown }
+  options?: { error?: unknown; timing?: BlypLLMTrace['timing']; metadata?: Record<string, unknown> }
 ): Promise<void> {
   if (state.emitted) {
     return;
@@ -542,7 +559,7 @@ export async function finalizeSDKTrace(
     await runHookSafely(state.options.hooks.onError, [context]);
   }
 
-  state.endedAt = sdkNowIso();
+  state.endedAt = options?.timing?.endedAt ?? sdkNowIso();
   await addTraceEvent(state as unknown as MutableTrace, context as unknown as BlypMiddlewareContext, {
     type: 'ai.finish',
     timestamp: state.endedAt,
@@ -551,6 +568,8 @@ export async function finalizeSDKTrace(
   if (!state.error) {
     await runHookSafely(state.options.hooks.onFinish, [context]);
   }
+
+  if (options?.metadata) Object.assign(state.metadata, options.metadata);
 
   const timing: BlypLLMTrace['timing'] = {
     startedAt: state.startedAt,
@@ -561,6 +580,10 @@ export async function finalizeSDKTrace(
   if (state.firstChunkAt && state.firstChunkAtMs !== undefined) {
     timing.firstChunkAt = state.firstChunkAt;
     timing.msToFirstChunk = Math.max(0, Math.round(state.firstChunkAtMs - state.startedAtMs));
+  }
+
+  if (options?.timing) {
+    Object.assign(timing, options.timing);
   }
 
   const trace: BlypLLMTrace = {
@@ -745,17 +768,15 @@ export async function addTraceEvent(
   context: BlypMiddlewareContext,
   event: Omit<BlypTraceEvent, 'timestamp'> & { timestamp?: string }
 ): Promise<void> {
+  const normalized = { ...event, timestamp: event.timestamp ?? nowIso() };
   if (state.events.length < state.options.limits.maxEvents) {
-    state.events.push({
-      ...event,
-      timestamp: event.timestamp ?? nowIso(),
-    });
+    state.events.push(normalized);
   } else {
     state.truncated = true;
   }
 
   await runHookSafely(state.options.hooks.onEvent, [
-    state.events[state.events.length - 1],
+    normalized,
     context,
   ]);
 }

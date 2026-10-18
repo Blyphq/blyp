@@ -397,10 +397,11 @@ If user hydration fails, Blyp still logs the request and leaves the hydrated fie
 
 ## AI SDK tracing
 
-Blyp supports two AI tracing modes:
+Blyp supports these AI tracing integrations:
 
 - `@blyp/core/ai/vercel` for Vercel AI SDK middleware
 - `@blyp/core/ai/better-agent` for Better Agent plugins and manual trackers
+- `@blyp/core/ai/eve` for durable Eve agent turn tracing
 - `@blyp/core/ai/openai` and `@blyp/core/ai/anthropic` for direct provider SDK wrappers
 
 Blyp normalizes telemetry. It does not expose a cross-provider generation API.
@@ -480,6 +481,84 @@ const model = blypModel(anthropic('claude-sonnet-4-5'), {
 - Input, output, reasoning, tool payloads, and stream chunks are not captured unless you enable them.
 - `exclude.metadataPaths`, `exclude.toolNames`, and `exclude.providerOptions` run before Blyp writes the final structured record.
 - Content and event limits are capped. When Blyp truncates captured data, it keeps summary metrics and marks the trace as truncated.
+
+### Eve agent tracing
+
+Use Node.js 24 or newer and Eve `~0.80.1`. Install Eve's required AI SDK 7 peer in your Eve application:
+
+```bash
+bun add @blyp/core eve@~0.80.1 ai@^7.0.137
+```
+
+The Eve hook uses `eve/hooks` and `eve/context`; it does not wrap the AI SDK model. Blyp's separate `ai/vercel` adapter currently targets AI SDK 6. If you also use that adapter, keep its SDK 6 integration separate from your Eve application's SDK 7 dependency. The package accepts either major as an optional peer because these entrypoints target different SDK versions.
+
+Keep Blyp external in Eve's authored-module build so dependency-relative imports used by its configuration loader keep their package paths. Merge this setting into your existing agent configuration:
+
+```ts
+// agent/agent.ts
+import { defineAgent } from 'eve';
+
+export default defineAgent({
+  build: { externalDependencies: ['@blyp/core'] },
+  // Preserve your existing model and other settings here.
+});
+```
+
+Create a hook file so Eve discovers it automatically:
+
+```ts
+// agent/hooks/blyp.ts
+import { blypHook } from '@blyp/core/ai/eve';
+
+export default blypHook({
+  // Optional: logger: yourBlypLogger,
+  capture: {
+    input: false,
+    output: false,
+  },
+});
+```
+
+The hook emits one `ai_trace` for each completed, failed, or cancelled turn through the configured logger's destinations. `turn.waiting` and interim assistant messages keep the turn open. Session termination finalizes an outstanding turn with `incompleteEnd: true`. Cancelled turns have `outcome: 'cancelled'`, `finishReason: 'abort'`, and informational severity; failed turns use error severity.
+
+Each trace includes `sdk: 'eve-sdk'`, `provider: 'eve'`, `operation: 'eve.turn'`, `method: 'agent.turn'`, session/turn IDs, agent name, channel kind, step/failure counts, waiting information, and parent/child session links when available. The hook uses the reported step model ID unless you supply a model override; before any model step, the model is `unknown`.
+
+```ts
+export default blypHook({
+  operation: 'support.turn',
+  resolveTurn: async ({ agentName, parentSessionId }) => ({
+    provider: 'openai',
+    model: 'your-model-id',
+    metadata: { workflow: agentName, delegated: Boolean(parentSessionId) },
+  }),
+  capture: {
+    input: true,
+    output: true,
+    toolInputs: true,
+    toolOutputs: true,
+    // reasoning and streamEvents remain disabled
+  },
+  exclude: {
+    requestPaths: ['parts.0.url'],
+    responsePaths: ['private'],
+    metadataPaths: ['internal'],
+    toolNames: ['private_lookup'],
+  },
+  limits: { maxContentBytes: 16_384, maxEvents: 200, maxToolCalls: 50 },
+});
+```
+
+Resolver values override static provider, model, and operation options. Connector-owned identity and outcome fields take precedence over user metadata. Resolver and callback failures do not stop the agent. The hook supports the shared `onStart`, `onEvent`, `onFinish`, and `onError` callbacks and capture restrictions; `onEvent` receives normalized Blyp AI events.
+
+Usage sums reported `step.completed` model calls only. Session totals already include delegated usage and are not added. Cache reads map to `cachedInputTokens`; reported cost and cache writes appear as `metadata.costUsd` and `metadata.cacheWriteTokens`. Missing usage remains absent. Tool partial outputs replace earlier previews; asynchronous task receipts do not finalize a tool, which settles on `task.settled`. Structured results take precedence over assistant text. Runtime error messages/details are omitted; failed traces retain the runtime error code and a generic failure message.
+
+**Durability and privacy:** capture is disabled by default, including input, output, reasoning, tools, and streams. Enabled captured content is redacted, excluded, and bounded before it enters Eve's durable per-session state and is sanitized again for logging. The accumulator shares one content budget; custom metadata has a separate budget of the same size. Recent block/tool details replace older details at their limits, while aggregate usage continues; `metadata.truncated` marks dropped data. Incomplete streamed tool-input JSON is not persisted; validated tool inputs are captured from `actions.requested`. Raw provider payloads are unavailable. Captured content lives in Eve's durable state until the turn ends and remains subject to Eve's storage/retention policies.
+
+The default durable state key is `blyp.ai.eve.v1`. Install one hook per agent, or assign distinct `stateKey` values for independent hooks. Install the hook separately in each child agent to trace child turns; root hooks only record delegation links. Tracing attached mid-turn sets `incompleteStart: true`. Timing uses event timestamps and includes time spent waiting.
+
+Delivery is best effort through existing Blyp sinks. Emission and Eve's state checkpoint are not atomic: a crash between them can duplicate a trace, using the same persisted trace ID where available. A retried Eve model step can emit new events with the same turn/step coordinates and no attempt identifier; usage describes observed reported calls, not exclusively the attempt that eventually succeeded. No historical stream ingestion or exactly-once guarantee is provided.
+
+See [Eve hooks](https://eve.dev/docs/guides/hooks), [durable state](https://eve.dev/docs/concepts/state), and [session lifecycle](https://eve.dev/docs/concepts/sessions-runs-and-streaming).
 
 ### Better Agent tracing
 

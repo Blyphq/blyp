@@ -12,6 +12,7 @@ export type BlypAISDK =
   | 'ai-sdk'
   | 'openai-sdk'
   | 'anthropic-sdk'
+  | 'eve-sdk'
   | 'better-agent-sdk';
 
 export type BlypTraceEvent = {

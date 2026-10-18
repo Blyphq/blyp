@@ -119,6 +119,7 @@ describe('package surface', () => {
         nuxt: ['dist/frameworks/nuxt/index.d.ts'],
         'ai/vercel': ['dist/ai/vercel/index.d.ts'],
         'ai/better-agent': ['dist/ai/better-agent/index.d.ts'],
+        'ai/eve': ['dist/ai/eve/index.d.ts'],
         'ai/openai': ['dist/ai/openai/index.d.ts'],
         'ai/anthropic': ['dist/ai/anthropic/index.d.ts'],
         'ai/shared': ['dist/ai/shared/index.d.ts'],
@@ -252,6 +253,11 @@ describe('package surface', () => {
         types: './dist/ai/better-agent/index.d.ts',
         import: './dist/ai/better-agent.mjs',
         require: './dist/ai/better-agent.js',
+      },
+      './ai/eve': {
+        types: './dist/ai/eve/index.d.ts',
+        import: './dist/ai/eve.mjs',
+        require: './dist/ai/eve.js',
       },
       './ai/openai': {
         types: './dist/ai/openai/index.d.ts',
@@ -676,6 +682,7 @@ describe('package surface', () => {
       '@farm.js/core',
       '@clerk/backend',
       '@better-agent/core',
+      'eve',
       'better-auth',
       'convex',
       '@databuddy/sdk',
