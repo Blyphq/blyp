@@ -1,5 +1,7 @@
 import type { PostHogOptions } from 'posthog-node';
 import type { ConnectorMode } from '../connectors/mode';
+import type { S3StorageConfig, StudioS3Config } from '../s3';
+export type { S3StorageConfig, S3DeliveryConfig, StudioS3Config, S3Credentials, ResolvedS3StorageConfig } from '../s3';
 import type {
   BlypDestination,
   DatabaseLoggerConfig,
@@ -364,10 +366,13 @@ export interface BlypConnectorsConfig {
 export interface BlypConfig {
   pretty: boolean;
   level: string;
+  /** Use 'none' for connector-only delivery without local files, databases, or disk queues. */
   destination?: BlypDestination;
   logDir?: string;
   file?: LogFileConfig;
   database?: DatabaseLoggerConfig;
+  s3?: S3StorageConfig;
+  studio?: { s3?: StudioS3Config };
   clientLogging?: ClientLoggingConfig;
   redact?: RedactionConfig;
   connectors?: BlypConnectorsConfig;

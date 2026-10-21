@@ -4,6 +4,7 @@ export default defineConfig([
   {
     entry: {
       index: 'src/index.ts',
+      s3: 'src/s3/index.ts',
       'better-auth': 'src/better-auth/index.ts',
       clerk: 'src/clerk/index.ts',
       workos: 'src/workos/index.ts',
@@ -50,6 +51,7 @@ export default defineConfig([
     minify: true,
     treeshake: true,
     external: [
+      '@aws-sdk/client-s3',
       'elysia',
       'hono',
       'express',

@@ -127,6 +127,7 @@ describe('package surface', () => {
         client: ['dist/frameworks/client/index.d.ts'],
         expo: ['dist/frameworks/expo/index.d.ts'],
         database: ['dist/database/index.d.ts'],
+        s3: ['dist/s3/index.d.ts'],
         http: ['dist/connectors/http/index.d.ts'],
         betterstack: ['dist/connectors/betterstack/index.d.ts'],
         databuddy: ['dist/connectors/databuddy/index.d.ts'],
@@ -289,6 +290,7 @@ describe('package surface', () => {
         import: './dist/expo.mjs',
         require: './dist/expo.js',
       },
+      './s3': { types: './dist/s3/index.d.ts', import: './dist/s3.mjs', require: './dist/s3.js' },
       './database': {
         types: './dist/database/index.d.ts',
         import: './dist/database.mjs',
@@ -679,6 +681,7 @@ describe('package surface', () => {
     const packageJson = readPackageJson();
 
     const optionalPeers = [
+      '@aws-sdk/client-s3',
       '@farm.js/core',
       '@clerk/backend',
       '@better-agent/core',

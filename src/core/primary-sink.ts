@@ -4,6 +4,7 @@ import type { LogRecord } from './file-logger';
 import type { ResolvedDatabaseLoggerConfig } from '../types/database';
 import { createFilePrimarySink } from './sinks/file-primary-sink';
 import { DatabasePrimarySink } from './sinks/database-primary-sink';
+import { loadOptionalModule } from './optional-module';
 
 export interface BlypPrimarySink {
   write(record: LogRecord): void;
@@ -28,6 +29,16 @@ class NoopPrimarySink implements BlypPrimarySink {
 const warnOnce = createWarnOnceLogger(new Set<string>());
 
 export function createPrimarySink(config: BlypConfig): BlypPrimarySink {
+  if (config.destination === 's3') {
+    const module = loadOptionalModule<{ createS3PrimarySink: (config: NonNullable<BlypConfig['s3']>) => BlypPrimarySink }>(
+      's3', ['@aws-sdk/client-s3'], '@blyp/core/s3', '../s3/index.ts'
+    );
+    return module.createS3PrimarySink(config.s3!);
+  }
+  if (config.destination === 'none') {
+    return new NoopPrimarySink();
+  }
+
   if (config.destination !== 'database') {
     return createFilePrimarySink(config);
   }

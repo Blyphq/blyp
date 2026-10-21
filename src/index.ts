@@ -751,3 +751,5 @@ export type { ExceptionContext, SerializedException } from './connectors/excepti
 export type { NewRelicRegion, NewRelicAttributes, NewRelicLogOptions, NewRelicTelemetryOptions } from './types/core/config';
 
 export { newRelicConfigFromEnv } from './connectors/newrelic/config';
+
+export type { S3StorageConfig, S3DeliveryConfig, S3Credentials, StudioS3Config, ResolvedS3StorageConfig } from './types/s3';

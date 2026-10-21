@@ -34,6 +34,8 @@ export interface ClientLogIngestionConfig<Ctx> {
 }
 
 export interface ServerLoggerConfig<Ctx> {
+  s3?: import('../s3').S3StorageConfig;
+  studio?: { s3?: import('../s3').StudioS3Config };
   level?: string;
   pretty?: boolean;
   destination?: BlypDestination;

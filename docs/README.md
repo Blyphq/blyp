@@ -2181,6 +2181,43 @@ Example output:
 
 ---
 
+## Storageless ingestion
+
+Set `destination: 'none'` on a server logger or in `blyp.config.ts` to deliver logs through connectors without local persistence. This disables file logging, database logging, and the durable connector queue, even if those settings are enabled elsewhere. It also skips config and `.gitignore` bootstrap writes. At least one connector must be enabled and have its required credentials or a valid HTTP/OTLP endpoint; otherwise initialization throws. Install the selected connector's optional peer dependencies.
+
+For example, on a Hono server:
+
+```typescript
+import { Hono } from 'hono';
+import { createHonoLogger } from '@blyp/core/hono';
+
+const app = new Hono();
+app.use('*', createHonoLogger({
+  destination: 'none',
+  connectors: {
+    otlp: [{
+      name: 'collector',
+      enabled: true,
+      endpoint: 'http://localhost:4318/v1/logs',
+    }],
+  },
+}));
+```
+
+The client must select a configured connector for each ingested event:
+
+```typescript
+import { createClientLogger } from '@blyp/core/client';
+
+const log = createClientLogger({
+  endpoint: '/inngest',
+  connector: { type: 'otlp', name: 'collector' },
+});
+log.info('Page loaded');
+```
+
+Storageless ingestion returns `400` when the client omits its connector and `503` when the selected connector is disabled, missing credentials, or unknown. A ready target returns `204` after accepting the event for forwarding; this is not a backend delivery receipt. Manual connectors can receive explicitly selected client events; automatic connectors also receive server logs. Adapters that flush at request boundaries also flush pending connectors in this mode. Standalone applications should await `logger.flush()` or `logger.shutdown()` before exiting. Delivery remains best effort within the process lifetime, with no disk retry queue. Console logging still follows the normal logger settings.
+
 ## File logging
 
 Logs are automatically written to `logs/`:
@@ -2239,3 +2276,5 @@ const records = await readLogFile('logs/archive/log.20260309T101530Z.ndjson.gz',
 - **Runtime detection**: Cached for performance
 - **Color functions**: Optimized for speed
 - **File operations**: Efficient Bun/Node.js adapters
+
+- [S3 storage and Studio](connectors/s3.md): compressed batches, optional spooling, provider setup, and bounded production reads.

@@ -220,6 +220,8 @@ export function resolveServerLogger<Ctx>(
     ...(config.level !== undefined ? { level: config.level } : {}),
     ...(config.pretty !== undefined ? { pretty: config.pretty } : {}),
     ...(config.destination !== undefined ? { destination: config.destination } : {}),
+    ...(config.s3 !== undefined ? { s3: config.s3 } : {}),
+    ...(config.studio !== undefined ? { studio: config.studio } : {}),
     ...(config.logDir !== undefined ? { logDir: config.logDir } : {}),
     ...(config.file !== undefined ? { file: config.file } : {}),
     ...(config.database !== undefined ? { database: config.database } : {}),
@@ -249,6 +251,8 @@ export function resolveServerLogger<Ctx>(
     logDir,
     file,
     database,
+    s3: resolvedConfig.s3,
+    studio: resolvedConfig.studio,
     connectors,
   });
   const resolvedClientLogging = resolveClientLoggingConfig(
@@ -824,6 +828,24 @@ export async function handleClientLogIngestion<Ctx>(options: {
     return { status: 403 };
   }
 
+  if (config.resolvedConfig.destination === 'none') {
+    const connector = payload.connector;
+    if (!connector) {
+      return { status: 400 };
+    }
+    const target = typeof connector === 'string'
+      ? connector === 'newrelic'
+        ? config.otlp.get(NEW_RELIC_TARGET_NAME)
+        : config[connector]
+      : connector.type === 'http'
+        ? config.http.get(connector.name)
+        : config.otlp.get(connector.name);
+    if (!target.ready) {
+      const type = typeof connector === 'string' ? connector : connector.type;
+      return { status: 503, headers: { [`x-blyp-${type}-status`]: 'missing' } };
+    }
+  }
+
   const serverContext = config.resolvedClientLogging.enrich
     ? await config.resolvedClientLogging.enrich(ctx, payload)
     : undefined;
@@ -1076,7 +1098,7 @@ export function resolveRequestStatus(
 export function shouldAutoFlushServerLogger<Ctx>(
   config: ResolvedServerLogger<Ctx>
 ): boolean {
-  return config.resolvedConfig.destination === 'database';
+  return config.resolvedConfig.destination === 'database' || config.resolvedConfig.destination === 'none';
 }
 
 export async function flushServerLoggerSafely<Ctx>(
@@ -1089,7 +1111,7 @@ export async function flushServerLoggerSafely<Ctx>(
   try {
     await config.logger.flush();
   } catch (error) {
-    console.warn('[Blyp] Warning: Failed to flush database logs.', error);
+    console.warn('[Blyp] Warning: Failed to flush logs.', error);
   }
 }
 

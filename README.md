@@ -212,6 +212,14 @@ bun run type-check
 
 MIT
 
+## Storageless ingestion
+
+Use `destination: 'none'` to forward logs through enabled connectors or OTLP without local log files, database storage, or disk queues. At least one configured connector is required, and ingested client logs must select a ready target. See [configuration and client examples](docs/README.md#storageless-ingestion).
+
 ## Operational connector reliability
 
 See the [PostHog/Sentry contracts](docs/connectors/contracts.md), [published-package investigation](docs/connectors/investigation.md), and [CarsXE migration example](docs/connectors/carsxe-migration.md) for structured errors, verified identity, final-payload privacy, bounded flushing and no-persistence operation. Run `npm run test:packed-connectors` to verify the packed package with real SDKs in isolated Node CommonJS/ESM applications.
+
+## S3 storage
+
+Set `destination: 's3'` to store compressed log batches in AWS S3, Cloudflare R2, or MinIO and browse them in Studio with explicit read allowances. Memory buffering is the default; persistent SQLite spooling is optional. See [S3 storage and Studio](docs/connectors/s3.md) for configuration, permissions, recovery, and provider validation status.

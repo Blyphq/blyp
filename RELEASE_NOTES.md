@@ -1,3 +1,9 @@
+# 0.1.35 — S3 storage
+
+- Add an S3 primary destination with compressed immutable batches, bounded memory delivery, and an optional SQLite recovery spool.
+- Add matching Studio source links, explicit time-range loading, shared versioned datasets, caching, and read grants.
+- See [configuration and validation status](docs/connectors/s3.md).
+
 # 0.1.34 — Eve agent tracing
 
 - Added `@blyp/core/ai/eve` with `blypHook()` for one aggregated AI trace per Eve turn, including tools, asynchronous tasks, model usage, event timing, outcomes, and session lineage.

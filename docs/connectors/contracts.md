@@ -104,6 +104,8 @@ Browser PostHog autocapture serializes exceptions; the original object identity 
 
 ## No-persistence operation
 
+`destination: 'none'` provides an explicit storageless mode: it disables local persistence and project bootstrap writes, and requires at least one ready connector. Client ingestion requires an explicit, ready connector selection (`400` for no selection, `503` for an unavailable target). See [storageless ingestion](../README.md#storageless-ingestion).
+
 With `file.enabled: false`, no database adapter, and `connectors.delivery.enabled: false`, explicit logger initialization does not create logs, a SQLite queue, config files or `.gitignore`. Importing server entrypoints no longer eagerly initializes a default logger. This path is tested in fresh directories by checking all directory contents. Calling the default logger or explicit `loadConfig()` retains the historical project-bootstrap behavior; use an explicitly configured logger for ephemeral/serverless applications.
 
 Missing optional credentials skip delivery without breaking startup. Enabled destinations with credentials still require installed peer SDKs. Connector delivery errors are caught and reflected in flush results; they do not throw from ordinary logging calls. Durable delivery disabled means best effort, bounded by process lifetime. No persistence is added to improve connector flushing.

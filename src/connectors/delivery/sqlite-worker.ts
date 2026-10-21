@@ -1,7 +1,7 @@
 import { BUN_SQLITE_MODULE } from './sqlite-adapter-bun';
 import { NODE_SQLITE_MODULE } from './sqlite-adapter-node';
 
-export function buildSQLiteWorkerSource(): string {
+export function buildSQLiteWorkerSource(extension: { schema?: string; commands?: string } = {}): string {
   return `
 const { parentPort } = require('node:worker_threads');
 const fs = require('node:fs');
@@ -619,6 +619,7 @@ parentPort.on('message', async (message) => {
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         db = adapter.create(filePath);
         initializeSchema();
+        ${extension.schema ? `adapter.exec(db, ${JSON.stringify(extension.schema)});` : ''}
         reclaimExpired(Date.now());
         parentPort.postMessage({ id, ok: true, result: { runtime } });
         return;
@@ -681,6 +682,7 @@ parentPort.on('message', async (message) => {
         }
         parentPort.postMessage({ id, ok: true, result: true });
         return;
+      ${extension.commands ?? ''}
       default:
         throw new Error('Unknown SQLite worker command: ' + type);
     }

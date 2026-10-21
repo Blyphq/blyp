@@ -25,8 +25,8 @@ export class SQLiteWorkerClient {
 
   private nextId = 1;
 
-  constructor(private readonly path: string) {
-    this.worker = new Worker(buildSQLiteWorkerSource(), { eval: true });
+  constructor(private readonly path: string, workerSource = buildSQLiteWorkerSource()) {
+    this.worker = new Worker(workerSource, { eval: true });
     this.worker.on('message', (message: SQLiteWorkerResponse) => {
       const entry = this.pending.get(message.id);
       if (!entry) {
@@ -51,7 +51,7 @@ export class SQLiteWorkerClient {
     });
   }
 
-  private request<TResult>(type: string, payload: Record<string, unknown> = {}): Promise<TResult> {
+  protected request<TResult>(type: string, payload: Record<string, unknown> = {}): Promise<TResult> {
     const id = this.nextId++;
 
     return new Promise<TResult>((resolve, reject) => {

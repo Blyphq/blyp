@@ -47,9 +47,42 @@ try {
     assert.equal(apiResolutions, initialResolutions, 'Missing API must not be resolved for every record');
     logger.shutdown().then(result => assert.equal(result.status, 'delivered'));
   `], { cwd: bare, stdio: 'inherit', timeout: 15_000 });
+  execFileSync('node', ['-e', `
+    const assert = require('node:assert/strict');
+    const { createStandaloneLogger } = require('@blyp/core/standalone');
+    assert.throws(() => createStandaloneLogger({ destination:'s3', s3:{bucket:'logs'}, pretty:false }), error => error.message.includes('bun add @aws-sdk/client-s3'));
+  `], { cwd: bare, stdio: 'inherit', timeout: 15_000 });
   writeFileSync(join(fixture, 'package.json'), JSON.stringify({ private: true }));
-  const sdkNames = ['posthog-node', '@sentry/node', '@opentelemetry/api-logs', '@opentelemetry/exporter-logs-otlp-http', '@opentelemetry/resources', '@opentelemetry/sdk-logs', '@opentelemetry/api', '@opentelemetry/otlp-transformer', '@opentelemetry/sdk-trace-node', '@opentelemetry/sdk-trace-base', '@opentelemetry/context-async-hooks', '@opentelemetry/sdk-metrics', '@opentelemetry/exporter-trace-otlp-proto', '@opentelemetry/exporter-metrics-otlp-proto'];
+  const sdkNames = ['@aws-sdk/client-s3', 'posthog-node', '@sentry/node', '@opentelemetry/api-logs', '@opentelemetry/exporter-logs-otlp-http', '@opentelemetry/resources', '@opentelemetry/sdk-logs', '@opentelemetry/api', '@opentelemetry/otlp-transformer', '@opentelemetry/sdk-trace-node', '@opentelemetry/sdk-trace-base', '@opentelemetry/context-async-hooks', '@opentelemetry/sdk-metrics', '@opentelemetry/exporter-trace-otlp-proto', '@opentelemetry/exporter-metrics-otlp-proto'];
   execFileSync('npm', ['install', '--ignore-scripts', '--legacy-peer-deps', packed, ...sdkNames.map(name => `${name}@${pkg.devDependencies[name]}`), 'esbuild@0.25.12', 'next@16', 'react@19', 'react-dom@19'], { cwd: fixture, stdio: 'pipe' });
+  for (const esm of [false,true]) {
+    const program = `
+      const assert = require('node:assert/strict');
+      const fs = require('node:fs'), path = require('node:path');
+      const { S3Client } = require('@aws-sdk/client-s3');
+      const { gunzipSync } = require('node:zlib');
+      const sent = [];
+      S3Client.prototype.send = async command => { sent.push(command.input); return {}; };
+      const api = ${esm ? "await import('@blyp/core/standalone')" : "require('@blyp/core/standalone')"};
+      const s3 = ${esm ? "await import('@blyp/core/s3')" : "require('@blyp/core/s3')"};
+      assert.equal(s3.parseS3Uri('s3://logs/app').prefix,'app');
+      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(),'blyp-packed-s3-'));
+      process.chdir(dir);
+      const logger = api.createStandaloneLogger({destination:'s3',s3:{bucket:'logs',prefix:'app',region:'us-east-1',credentials:{accessKeyId:'test',secretAccessKey:'test'}},pretty:false});
+      logger.child({app:'packed'}).info('packed S3',{password:'never-transmit'});
+      const result = await logger.shutdown();
+      assert.equal(result.status,'delivered',JSON.stringify(result));
+      assert.equal(sent.length,1);
+      assert.equal(sent[0].IfNoneMatch,'*');
+      const record = JSON.parse(gunzipSync(sent[0].Body).toString().trim());
+      assert.equal(record.data.password,'[REDACTED]');
+      assert.equal(record.bindings.app,'packed');
+      assert.deepEqual(fs.readdirSync(dir),[]);
+      fs.rmSync(dir,{recursive:true});
+    `;
+    execFileSync('node', ['-e', '(async()=>{'+program+'})().catch(e=>{console.error(e);process.exitCode=1})'], { cwd:fixture, stdio:'inherit', timeout:15_000 });
+  }
+
   cpSync(join(root, 'tests/fixtures/packed-connectors/collector.cjs'), join(fixture, 'collector.cjs'));
   cpSync(join(root, 'tests/fixtures/packed-connectors/esm.mjs'), join(fixture, 'esm.mjs'));
   cpSync(join(root, 'tests/fixtures/packed-connectors/newrelic.cjs'), join(fixture, 'newrelic.cjs'));

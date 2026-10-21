@@ -1,4 +1,5 @@
 import { resolveNewRelicConnector } from '../connectors/newrelic/config';
+import { resolveS3Config } from '../s3/config';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'fs';
 import { createJiti } from 'jiti';
 import { dirname, resolve } from 'path';
@@ -1018,16 +1019,34 @@ export function mergeBlypConfig(
   override: BlypUserConfig = {},
   options: { configFileType?: ConfigFileMatch['type'] } = {}
 ): ResolvedBlypConfig {
-  return {
+  const resolved: ResolvedBlypConfig = {
     ...base,
     ...override,
     destination: override.destination ?? base.destination ?? 'file',
     file: mergeFileConfig(base.file, override.file),
     database: mergeDatabaseLoggerConfig(base.database, override.database, options.configFileType),
+    s3: base.s3 || override.s3 ? { ...base.s3, ...override.s3, delivery: { ...base.s3?.delivery, ...override.s3?.delivery } } as BlypConfig['s3'] : undefined,
+    studio: { ...base.studio, ...override.studio, s3: { ...base.studio?.s3, ...override.studio?.s3 } },
     clientLogging: mergeClientLoggingConfig(base.clientLogging, override.clientLogging),
     redact: mergeRedactionConfig(base.redact, override.redact),
     connectors: mergeConnectorsConfig(base.connectors, override.connectors),
   };
+
+  if (resolved.destination === 's3') {
+    resolved.s3 = resolveS3Config(resolved.s3);
+    resolved.file.enabled = false;
+    resolved.database = undefined;
+    resolved.connectors.delivery.enabled = override.connectors?.delivery?.enabled ?? (base.destination === 's3' ? base.connectors?.delivery?.enabled ?? false : false);
+  }
+
+  if (resolved.destination === 'none') {
+    resolved.file.enabled = false;
+    resolved.database = undefined;
+    resolved.connectors.delivery.enabled = false;
+    resolved.connectors.delivery.durableReady = false;
+  }
+
+  return resolved;
 }
 
 export { defineConfig } from './define-config';
@@ -1037,11 +1056,13 @@ export function loadConfig(options: { bootstrap?: boolean } = {}): ResolvedBlypC
     return cachedConfig;
   }
 
-  if (options.bootstrap !== false) bootstrapProjectFiles();
   const configFile = findConfigFile();
+  const userConfig = configFile ? parseConfigFile(configFile) : undefined;
+  if (options.bootstrap !== false && userConfig?.destination !== 'none' && userConfig?.destination !== 's3') {
+    bootstrapProjectFiles();
+  }
 
   if (configFile) {
-    const userConfig = parseConfigFile(configFile);
     cachedConfig = mergeBlypConfig(DEFAULT_CONFIG, userConfig, {
       configFileType: configFile.type,
     });
@@ -1053,9 +1074,19 @@ export function loadConfig(options: { bootstrap?: boolean } = {}): ResolvedBlypC
 }
 
 export function resolveConfig(overrides: BlypUserConfig = {}): ResolvedBlypConfig {
-  const noPersistence = overrides.file?.enabled === false &&
-    !overrides.database?.adapter && overrides.connectors?.delivery?.enabled === false;
-  return mergeBlypConfig(loadConfig({ bootstrap: !noPersistence }), overrides);
+  const noPersistence = overrides.destination === 'none' || overrides.destination === 's3' || (
+    overrides.file?.enabled === false &&
+    !overrides.database?.adapter && overrides.connectors?.delivery?.enabled === false
+  );
+  const resolved = mergeBlypConfig(loadConfig({ bootstrap: !noPersistence }), overrides);
+  if (resolved.destination === 'none') {
+    const { betterstack, databuddy, posthog, sentry, http, otlp } = resolved.connectors;
+    const posthogReady = posthog.enabled && hasNonEmptyString(posthog.projectKey);
+    if (!posthogReady && ![betterstack, databuddy, sentry, ...http, ...otlp].some(target => target.ready)) {
+      throw new Error('[Blyp] destination: "none" requires at least one enabled connector with valid credentials or an HTTP/OTLP endpoint.');
+    }
+  }
+  return resolved;
 }
 
 export function getConfig(): ResolvedBlypConfig {

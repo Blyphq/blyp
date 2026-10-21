@@ -1,6 +1,6 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.34",
+  "version": "0.1.35",
   "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
   "keywords": [
     "logger",
@@ -155,6 +155,9 @@
       ],
       "ai/eve": [
         "dist/ai/eve/index.d.ts"
+      ],
+      "s3": [
+        "dist/s3/index.d.ts"
       ]
     }
   },
@@ -378,6 +381,11 @@
       "types": "./dist/ai/eve/index.d.ts",
       "import": "./dist/ai/eve.mjs",
       "require": "./dist/ai/eve.js"
+    },
+    "./s3": {
+      "types": "./dist/s3/index.d.ts",
+      "import": "./dist/s3.mjs",
+      "require": "./dist/s3.js"
     }
   },
   "files": [
@@ -447,7 +455,8 @@
     "rxjs": "7.8.2",
     "tsup": "8.5.1",
     "@opentelemetry/api": "1.9.0",
-    "@opentelemetry/sdk-trace-base": "2.6.0"
+    "@opentelemetry/sdk-trace-base": "2.6.0",
+    "@aws-sdk/client-s3": "3.1155.0"
   },
   "peerDependencies": {
     "@farm.js/core": ">=0.1.0-beta.40 <0.2.0",
@@ -497,7 +506,8 @@
     "@newrelic/browser-agent": "^1",
     "newrelic-react-native-agent": "^1",
     "@opentelemetry/otlp-transformer": "0.206.0",
-    "eve": "~0.80.1"
+    "eve": "~0.80.1",
+    "@aws-sdk/client-s3": "^3.1155.0"
   },
   "peerDependenciesMeta": {
     "@farm.js/core": {
@@ -639,6 +649,9 @@
       "optional": true
     },
     "eve": {
+      "optional": true
+    },
+    "@aws-sdk/client-s3": {
       "optional": true
     }
   },
