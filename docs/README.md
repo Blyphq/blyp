@@ -402,6 +402,7 @@ Blyp supports these AI tracing integrations:
 - `@blyp/core/ai/vercel` for Vercel AI SDK middleware
 - `@blyp/core/ai/better-agent` for Better Agent plugins and manual trackers
 - `@blyp/core/ai/eve` for durable Eve agent turn tracing
+- `@blyp/core/ai/cloudflare` for Cloudflare Agents native event logging in Workers
 - `@blyp/core/ai/openai` and `@blyp/core/ai/anthropic` for direct provider SDK wrappers
 
 Blyp normalizes telemetry. It does not expose a cross-provider generation API.
@@ -481,6 +482,68 @@ const model = blypModel(anthropic('claude-sonnet-4-5'), {
 - Input, output, reasoning, tool payloads, and stream chunks are not captured unless you enable them.
 - `exclude.metadataPaths`, `exclude.toolNames`, and `exclude.providerOptions` run before Blyp writes the final structured record.
 - Content and event limits are capped. When Blyp truncates captured data, it keeps summary metrics and marks the trace as truncated.
+
+### Cloudflare Agents events
+
+Use `@blyp/core/ai/cloudflare` with Agents `~0.30.0` to log native lifecycle, RPC, tool, scheduling, workflow, MCP, chat recovery, and error events. The adapter implements Cloudflare's [Observability interface](https://developers.cloudflare.com/agents/runtime/operations/observability/diagnostics-channels/).
+
+```bash
+bun add @blyp/core agents@~0.30.0
+bun add zod@^4 @modelcontextprotocol/client@2.3.1 @modelcontextprotocol/server@2.3.1 @modelcontextprotocol/sdk@1.32.1
+```
+
+The second command supplies the pinned SDK's required Zod and MCP peers if your application does not already have them. Install additional SDK peers for the features your application uses. Keep your normal Durable Object bindings, migrations, and `nodejs_compat` Wrangler configuration; the adapter requires no extra binding or storage.
+
+```ts
+import { Agent } from 'agents';
+import { blypObservability } from '@blyp/core/ai/cloudflare';
+
+export class SupportAgent extends Agent {
+  override observability = blypObservability({
+    metadata: { service: 'support' },
+  });
+}
+```
+
+The default writer emits structured records to Workers console with `console.info`, `console.warn`, or `console.error`. It does not load the Node logger, read project config, or use file/SQLite storage. Redaction is configured per adapter with `redact`; `initWorkersLogger()` does not configure the adapter's default writer.
+
+Each selected event produces an `ai_agent_event` record with a unique group ID. Its `ai` object contains `sdk: 'cloudflare-agents-sdk'`, `provider: 'cloudflare'`, `operation: 'cloudflare.agent.event'`, the native `eventType`, source `timestamp`, and optional `agentName`/`instanceName`. Safe attributes retain known scalar technical IDs, method/tool/callback names, counters, timings, flags, and statuses. Error events have `hasError: true`; error text, email payload addresses/subjects, authorization URLs, unknown fields, and detailed payloads are omitted by default.
+
+Names ending in `error`, `failed`, or `exhausted`, populated payload errors, and error/failed statuses use error severity. Names ending in `retry`, `warning`, `stalled`, `interrupted`, `deadline`, `degraded`, or `conflict` use warning severity. Other events, including cancellations and approval rejections, use informational severity.
+
+```ts
+const observability = blypObservability({
+  operation: 'support.events',
+  events: ['rpc', 'rpc:error', 'tool:result', 'schedule:error'],
+  metadata: { team: 'support' },
+  capture: { payload: true }, // Opt in only when application content is safe to store.
+  exclude: {
+    payloadPaths: ['private', 'result.internal'],
+    metadataPaths: ['internal'],
+    toolNames: ['private_lookup'],
+  },
+  redact: { keys: ['customerEmail'], paths: ['ai.metadata.tenant'] },
+  limits: { maxContentBytes: 16_384 },
+});
+```
+
+`events` defaults to all native events; `false` or `[]` disables Blyp records. Payload paths are relative to the native payload and also exclude matching safe attributes. Metadata paths are relative to `metadata`; `redact.paths` address the complete record, such as `ai.payload.result.email`.
+
+Credentials and MCP authorization URLs are removed even with payload capture enabled. URL usernames, passwords, query strings, and fragments are stripped, including protocol-relative URLs and opaque URL schemes. Capture reads own data fields and ignores accessors, so logging does not run application getters. Exclusion and redaction run before data reaches a custom logger. Each optional attributes, payload, or metadata value is omitted if its serialized UTF-8 size exceeds the budget, and `ai.truncated` is set. Finite limits are floored and clamped to zero; invalid limits use 16,384 bytes. Zero omits optional data.
+
+Pass `logger` to use an existing Workers request logger, compatible Blyp logger, or another object implementing `BlypCloudflareAgentsLogger`. Only its `createStructuredLog` method is required:
+
+```ts
+import { createWorkersLogger } from '@blyp/core/workers';
+
+// Inside a request handler with an existing Request:
+const log = createWorkersLogger(request);
+const requestObserver = blypObservability({ logger: log });
+```
+
+By default, the adapter also forwards the original event to Cloudflare's `genericObservability`, preserving diagnostics-channel and Tail Worker behavior. Blyp event filters, capture controls, redaction, and limits affect Blyp records only; native diagnostics still receive the original event. Set `forward: false` to disable forwarding, or supply another `Observability` implementation to replace the forwarding destination. No global subscription is installed. Emission is synchronous and best effort; forwarding and logging failures are isolated and produce at most one generic warning per adapter instance.
+
+This integration logs individual native events. It does not aggregate turns or capture model transcripts, token usage, or direct `env.AI.run()` calls. The model tracing adapters documented elsewhere on this page remain separate Node-based integrations; they are not presented as Workers-compatible.
 
 ### Eve agent tracing
 

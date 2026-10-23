@@ -26,6 +26,7 @@ The test suite is split by concern instead of using one mixed catch-all file.
 - `frameworks/nitro.test.ts` - Nitro integration coverage
 - `frameworks/nuxt.test.ts` - Nuxt integration coverage
 - `frameworks/workers.test.ts` - Cloudflare Workers integration coverage
+- `ai-cloudflare.test.ts` - Cloudflare Agents native events, capture privacy, limits, and forwarding
 - `frameworks/convex.test.ts` - Convex isolate logger, shared blyp.config, vendor sinks, bind/wrap, and action-only HTTP coverage
 - `helpers/` - shared fixtures and temp-dir utilities
 - `run-tests.ts` - lightweight test runner helper
@@ -42,6 +43,9 @@ bun run test:watch
 
 # Run all test files
 bun run test:all
+
+# Verify the packed Cloudflare adapter, declarations, deployment dry run, and real local Agent (Node.js 24+)
+bun run test:packed-cloudflare
 ```
 
 ### Using Bun directly:

@@ -120,6 +120,7 @@ describe('package surface', () => {
         'ai/vercel': ['dist/ai/vercel/index.d.ts'],
         'ai/better-agent': ['dist/ai/better-agent/index.d.ts'],
         'ai/eve': ['dist/ai/eve/index.d.ts'],
+        'ai/cloudflare': ['dist/ai/cloudflare/index.d.ts'],
         'ai/openai': ['dist/ai/openai/index.d.ts'],
         'ai/anthropic': ['dist/ai/anthropic/index.d.ts'],
         'ai/shared': ['dist/ai/shared/index.d.ts'],
@@ -150,6 +151,11 @@ describe('package surface', () => {
   it('points package exports directly at built dist files', () => {
     const packageJson = readPackageJson();
     const expectedExports: Record<string, { types: string; import: string; require: string }> = {
+      './ai/cloudflare': {
+        types: './dist/ai/cloudflare/index.d.ts',
+        import: './dist/ai/cloudflare.mjs',
+        require: './dist/ai/cloudflare.js',
+      },
       '.': {
         types: './dist/index.d.ts',
         import: './dist/index.mjs',
@@ -686,6 +692,7 @@ describe('package surface', () => {
       '@clerk/backend',
       '@better-agent/core',
       'eve',
+      'agents',
       'better-auth',
       'convex',
       '@databuddy/sdk',
@@ -724,6 +731,7 @@ describe('package surface', () => {
       expect(packageJson.peerDependenciesMeta?.[dependency]?.optional).toBe(true);
     }
 
+    expect(packageJson.peerDependencies?.agents).toBe('~0.30.0');
     expect(packageJson.peerDependencies?.['@databuddy/sdk']).toBe('^2');
     expect(packageJson.peerDependencies?.['@farm.js/core']).toBe('>=0.1.0-beta.40 <0.2.0');
     expect(packageJson.peerDependencies?.['better-auth']).toBe('^1.6.5');

@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "blyp-cloudflare-packed-test",
+  "main": "worker.ts",
+  "compatibility_date": "2026-10-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "TestAgent", "class_name": "TestAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestAgent"] }]
+}

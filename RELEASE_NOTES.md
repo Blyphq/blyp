@@ -1,3 +1,10 @@
+# 0.1.36 — Cloudflare Agents events
+
+- Add `@blyp/core/ai/cloudflare` with `blypObservability()` for native Cloudflare Agents lifecycle, RPC, tool, scheduling, workflow, MCP, recovery, and error events.
+- Emit Workers-compatible structured console records with safe technical metadata by default, opt-in sanitized payloads, exclusions, redaction, and byte limits. Accept compatible custom structured loggers.
+- Preserve native Cloudflare diagnostics forwarding by default and isolate observer failures from agent execution. Requires optional Agents `~0.30.0`; model transcripts, token usage, aggregated turn summaries, and direct Workers AI calls remain outside this adapter.
+- Harden shared log normalization and redaction so literal `__proto__` data keys cannot change object prototypes or bypass custom redaction.
+
 # 0.1.35 — S3 storage
 
 - Add an S3 primary destination with compressed immutable batches, bounded memory delivery, and an optional SQLite recovery spool.

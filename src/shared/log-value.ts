@@ -51,11 +51,9 @@ export function normalizeLogValue(
     }
 
     seen.add(value);
-    const normalized: Record<string, unknown> = {};
-
-    for (const [key, entry] of Object.entries(value)) {
-      normalized[key] = normalizeLogValue(entry, seen);
-    }
+    // Define __proto__ as an ordinary data key instead of invoking its setter.
+    const normalized = Object.fromEntries(Object.entries(value).map(([key, entry]) =>
+      [key, normalizeLogValue(entry, seen)]));
 
     seen.delete(value);
     return normalized;

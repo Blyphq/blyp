@@ -254,9 +254,7 @@ function sanitizeNormalizedValue(
     return value;
   }
 
-  const sanitized: Record<string, unknown> = {};
-
-  for (const [key, entry] of Object.entries(value)) {
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
     const nextPath = [...context.path, key];
     if (keySet.has(key.toLowerCase()) || matchesConfiguredPath(nextPath, config)) {
       if (
@@ -266,24 +264,14 @@ function sanitizeNormalizedValue(
         typeof entry === 'number' ||
         typeof entry === 'boolean'
       ) {
-        sanitized[key] = REDACTED_VALUE;
-        continue;
+        return [key, REDACTED_VALUE];
       }
-
-      sanitized[key] = sanitizeNormalizedValue(entry, config, keySet, {
-        path: nextPath,
-        skipPatternScanning: context.skipPatternScanning,
-      });
-      continue;
     }
-
-    sanitized[key] = sanitizeNormalizedValue(entry, config, keySet, {
+    return [key, sanitizeNormalizedValue(entry, config, keySet, {
       path: nextPath,
       skipPatternScanning: context.skipPatternScanning,
-    });
-  }
-
-  return sanitized;
+    })];
+  }));
 }
 
 export function resolveRedactionConfig(

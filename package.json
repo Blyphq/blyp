@@ -1,6 +1,6 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
   "keywords": [
     "logger",
@@ -158,6 +158,9 @@
       ],
       "s3": [
         "dist/s3/index.d.ts"
+      ],
+      "ai/cloudflare": [
+        "dist/ai/cloudflare/index.d.ts"
       ]
     }
   },
@@ -386,6 +389,11 @@
       "types": "./dist/s3/index.d.ts",
       "import": "./dist/s3.mjs",
       "require": "./dist/s3.js"
+    },
+    "./ai/cloudflare": {
+      "types": "./dist/ai/cloudflare/index.d.ts",
+      "import": "./dist/ai/cloudflare.mjs",
+      "require": "./dist/ai/cloudflare.js"
     }
   },
   "files": [
@@ -413,7 +421,8 @@
     "clean": "rm -rf dist .log",
     "test:packed-connectors": "node scripts/test-packed-connectors.mjs",
     "test:published-connectors": "node scripts/reproduce-published-connectors.mjs",
-    "test:packed-eve": "node scripts/test-packed-eve.mjs"
+    "test:packed-eve": "node scripts/test-packed-eve.mjs",
+    "test:packed-cloudflare": "node scripts/test-packed-cloudflare.mjs"
   },
   "devDependencies": {
     "@better-agent/core": "0.1.0-beta.1",
@@ -456,7 +465,8 @@
     "tsup": "8.5.1",
     "@opentelemetry/api": "1.9.0",
     "@opentelemetry/sdk-trace-base": "2.6.0",
-    "@aws-sdk/client-s3": "3.1155.0"
+    "@aws-sdk/client-s3": "3.1155.0",
+    "agents": "0.30.0"
   },
   "peerDependencies": {
     "@farm.js/core": ">=0.1.0-beta.40 <0.2.0",
@@ -507,7 +517,8 @@
     "newrelic-react-native-agent": "^1",
     "@opentelemetry/otlp-transformer": "0.206.0",
     "eve": "~0.80.1",
-    "@aws-sdk/client-s3": "^3.1155.0"
+    "@aws-sdk/client-s3": "^3.1155.0",
+    "agents": "~0.30.0"
   },
   "peerDependenciesMeta": {
     "@farm.js/core": {
@@ -652,6 +663,9 @@
       "optional": true
     },
     "@aws-sdk/client-s3": {
+      "optional": true
+    },
+    "agents": {
       "optional": true
     }
   },

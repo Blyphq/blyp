@@ -126,6 +126,7 @@ export default defineConfig([
       client: 'src/frameworks/client/index.ts',
       expo: 'src/frameworks/expo/index.ts',
       workers: 'src/frameworks/workers/index.ts',
+      'ai/cloudflare': 'src/ai/cloudflare/index.ts',
     },
     format: ['cjs', 'esm'],
     // These public entrypoints already ship manual declaration shims under /types.
@@ -139,7 +140,7 @@ export default defineConfig([
     minify: true,
     treeshake: true,
     platform: 'browser',
-    external: ['expo-network', '@newrelic/browser-agent/loaders/browser-agent', 'newrelic-react-native-agent'],
+    external: ['agents/observability', 'expo-network', '@newrelic/browser-agent/loaders/browser-agent', 'newrelic-react-native-agent'],
   },
   {
     entry: {

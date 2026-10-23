@@ -42,6 +42,9 @@ jobs:
       - name: Test packed Eve connector on Node.js 24
         run: bun run test:packed-eve
 
+      - name: Test packed Cloudflare Agents in Wrangler
+        run: bun run test:packed-cloudflare
+
       - name: Audit production dependencies
         run: bash .github/scripts/audit-production-deps.sh
 
