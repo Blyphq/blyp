@@ -8,6 +8,8 @@ export interface LogRecord {
   level: string;
   message: string;
   caller?: string;
+  callerFunction?: string;
+  sourceLocation?: import('../../shared/source-location').LogSource;
   data?: unknown;
   bindings?: Record<string, unknown>;
   auth?: AuthLogContext;

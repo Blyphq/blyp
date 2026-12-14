@@ -1,3 +1,4 @@
+import { createCloudSender } from '../connectors/cloud/sender';
 import { createWarnOnceLogger } from '../shared/once';
 import type { BlypConfig } from './config';
 import type { LogRecord } from './file-logger';
@@ -29,6 +30,10 @@ class NoopPrimarySink implements BlypPrimarySink {
 const warnOnce = createWarnOnceLogger(new Set<string>());
 
 export function createPrimarySink(config: BlypConfig): BlypPrimarySink {
+  if (config.destination === 'cloud') {
+    const sender = createCloudSender(config);
+    return { isAsync: true, isReady: true, write: sender.send, flush: sender.flush, shutdown: sender.flush };
+  }
   if (config.destination === 's3') {
     const module = loadOptionalModule<{ createS3PrimarySink: (config: NonNullable<BlypConfig['s3']>) => BlypPrimarySink }>(
       's3', ['@aws-sdk/client-s3'], '@blyp/core/s3', '../s3/index.ts'

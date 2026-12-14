@@ -45,6 +45,23 @@ export interface ClientLoggingConfig {
   path?: string;
 }
 
+export interface CloudDestinationConfig {
+  /** Build metadata for runtimes without CI environment variables. */
+  git?: import('../connectors/cloud').CloudGitMeta;
+  /** Project key from Cloud Studio — blyp_proj_xxxx */
+  projectKey?: string;
+  /** API key used as Bearer token for POST /ingest. */
+  apiKey?: string;
+  /** Optional region check against the Cloud project. */
+  region?: 'us' | 'eu';
+  /** Override the ingest base URL. Defaults to https://api.blyp.dev */
+  host?: string;
+  /** Batch up to this many events per HTTP request. Default: 25 */
+  batchSize?: number;
+  /** Flush interval in milliseconds. Default: 2000 */
+  flushIntervalMs?: number;
+}
+
 export interface RedactionConfig {
   keys?: string[];
   paths?: string[];
@@ -373,6 +390,7 @@ export interface BlypConfig {
   database?: DatabaseLoggerConfig;
   s3?: S3StorageConfig;
   studio?: { s3?: StudioS3Config };
+  cloud?: CloudDestinationConfig;
   clientLogging?: ClientLoggingConfig;
   redact?: RedactionConfig;
   connectors?: BlypConnectorsConfig;
@@ -395,6 +413,7 @@ export interface ResolvedBlypConfig extends BlypConfig {
   destination: BlypDestination;
   file: Required<LogFileConfig>;
   database?: ResolvedDatabaseLoggerConfig;
+  cloud?: CloudDestinationConfig;
   clientLogging: Required<ClientLoggingConfig>;
   redact: ResolvedRedactionConfig;
   connectors: ResolvedBlypConnectorsConfig;

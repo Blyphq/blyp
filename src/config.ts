@@ -2,6 +2,7 @@ export { defineConfig } from './core/define-config';
 export type { S3StorageConfig, S3DeliveryConfig, S3Credentials, StudioS3Config } from './types/s3';
 export type {
   BlypConfig,
+  CloudDestinationConfig,
   BlypConnectorsConfig,
   BlypUserConfig,
   OTLPConnectorConfig,

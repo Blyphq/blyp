@@ -1,5 +1,6 @@
 import type {
   BlypConfig,
+  CloudDestinationConfig,
   BlypConnectorsConfig,
   BlypDestination,
   DatabaseLoggerConfig,
@@ -39,6 +40,7 @@ export interface ServerLoggerConfig<Ctx> {
   level?: string;
   pretty?: boolean;
   destination?: BlypDestination;
+  cloud?: CloudDestinationConfig;
   logDir?: string;
   file?: LogFileConfig;
   database?: DatabaseLoggerConfig;

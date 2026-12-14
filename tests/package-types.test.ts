@@ -130,6 +130,7 @@ describe('package surface', () => {
         database: ['dist/database/index.d.ts'],
         s3: ['dist/s3/index.d.ts'],
         http: ['dist/connectors/http/index.d.ts'],
+        cloud: ['dist/connectors/cloud/index.d.ts'],
         betterstack: ['dist/connectors/betterstack/index.d.ts'],
         databuddy: ['dist/connectors/databuddy/index.d.ts'],
         posthog: ['dist/connectors/posthog/index.d.ts'],
@@ -306,6 +307,11 @@ describe('package surface', () => {
         types: './dist/connectors/http/index.d.ts',
         import: './dist/connectors/http.mjs',
         require: './dist/connectors/http.js',
+      },
+      './cloud': {
+        types: './dist/connectors/cloud/index.d.ts',
+        import: './dist/connectors/cloud.mjs',
+        require: './dist/connectors/cloud.js',
       },
       './betterstack': {
         types: './dist/connectors/betterstack/index.d.ts',

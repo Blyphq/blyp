@@ -52,6 +52,7 @@ import type {
 
 export type { ConnectorMode } from '../types/connectors/mode';
 export type {
+  CloudDestinationConfig,
   BlypConfig,
   BetterStackConnectorConfig,
   BetterStackErrorTrackingConfig,
@@ -1022,6 +1023,7 @@ export function mergeBlypConfig(
   const resolved: ResolvedBlypConfig = {
     ...base,
     ...override,
+    cloud: base.cloud || override.cloud ? { ...base.cloud, ...override.cloud } : undefined,
     destination: override.destination ?? base.destination ?? 'file',
     file: mergeFileConfig(base.file, override.file),
     database: mergeDatabaseLoggerConfig(base.database, override.database, options.configFileType),
@@ -1032,11 +1034,12 @@ export function mergeBlypConfig(
     connectors: mergeConnectorsConfig(base.connectors, override.connectors),
   };
 
-  if (resolved.destination === 's3') {
-    resolved.s3 = resolveS3Config(resolved.s3);
+  if (resolved.destination === 's3' || resolved.destination === 'cloud') {
+    if (resolved.destination === 's3') resolved.s3 = resolveS3Config(resolved.s3);
     resolved.file.enabled = false;
     resolved.database = undefined;
-    resolved.connectors.delivery.enabled = override.connectors?.delivery?.enabled ?? (base.destination === 's3' ? base.connectors?.delivery?.enabled ?? false : false);
+    resolved.connectors.delivery.enabled = override.connectors?.delivery?.enabled ??
+      (base.destination === resolved.destination && base.connectors?.delivery?.enabled === true);
   }
 
   if (resolved.destination === 'none') {
@@ -1058,7 +1061,7 @@ export function loadConfig(options: { bootstrap?: boolean } = {}): ResolvedBlypC
 
   const configFile = findConfigFile();
   const userConfig = configFile ? parseConfigFile(configFile) : undefined;
-  if (options.bootstrap !== false && userConfig?.destination !== 'none' && userConfig?.destination !== 's3') {
+  if (options.bootstrap !== false && userConfig?.destination !== 'none' && userConfig?.destination !== 's3' && userConfig?.destination !== 'cloud') {
     bootstrapProjectFiles();
   }
 
@@ -1074,7 +1077,7 @@ export function loadConfig(options: { bootstrap?: boolean } = {}): ResolvedBlypC
 }
 
 export function resolveConfig(overrides: BlypUserConfig = {}): ResolvedBlypConfig {
-  const noPersistence = overrides.destination === 'none' || overrides.destination === 's3' || (
+  const noPersistence = overrides.destination === 'cloud' || overrides.destination === 'none' || overrides.destination === 's3' || (
     overrides.file?.enabled === false &&
     !overrides.database?.adapter && overrides.connectors?.delivery?.enabled === false
   );

@@ -1,3 +1,4 @@
+import { captureLogSource } from '../shared/source-location';
 import { captureOtelContext } from '../frameworks/shared/otel-context';
 import type { LogRecord } from './file-logger';
 import type { StructuredLogPayload } from './structured-log';
@@ -27,77 +28,9 @@ const RECORD_LEVELS: Record<LogMethodName, string> = {
   table: 'table',
 };
 
-function normalizePath(filePath: string): string {
-  return filePath.replace(/\\/g, '/');
-}
-
-function isInternalLoggerFrame(filePath: string): boolean {
-  const normalizedPath = normalizePath(filePath);
-
-  return (
-    normalizedPath.startsWith('node:') ||
-    normalizedPath.includes('/node_modules/pino') ||
-    normalizedPath.includes('/node_modules/pino-pretty') ||
-    normalizedPath.includes('/node_modules/@blyp/core/') ||
-    normalizedPath.includes('/blyp/src/core/') ||
-    normalizedPath.includes('/blyp/src/frameworks/') ||
-    normalizedPath.includes('/blyp/src/posthog/') ||
-    normalizedPath.includes('/blyp/dist/')
-  );
-}
-
-function formatCallerPath(filePath: string): string {
-  const normalizedPath = normalizePath(filePath);
-  const normalizedCwd = normalizePath(process.cwd());
-  return normalizedPath.startsWith(`${normalizedCwd}/`)
-    ? normalizedPath.slice(normalizedCwd.length + 1)
-    : normalizedPath;
-}
-
-export function getCallerLocation(): { file: string | null; line: number | null } {
-  try {
-    const stack = new Error().stack;
-    if (!stack) {
-      return { file: null, line: null };
-    }
-
-    const lines = stack.split('\n');
-    let fallback: { file: string; line: number | null } | null = null;
-
-    for (let index = 2; index < lines.length; index += 1) {
-      const line = lines[index];
-      if (!line) {
-        continue;
-      }
-
-      const match = line.match(/\((.*):(\d+):\d+\)/) || line.match(/at\s+(.*):(\d+):(\d+)/);
-      if (!match) {
-        continue;
-      }
-
-      const fileName = match[1] || '';
-      const lineNumber = parseInt(match[2] || '0', 10) || null;
-
-      if (fileName && !fileName.includes('node_modules') && !isInternalLoggerFrame(fileName)) {
-        const formattedPath = formatCallerPath(fileName);
-        const normalizedFormattedPath = normalizePath(formattedPath);
-
-        if (!normalizedFormattedPath.startsWith('dist/')) {
-          return { file: formattedPath, line: lineNumber };
-        }
-
-        fallback ??= { file: formattedPath, line: lineNumber };
-      }
-    }
-
-    if (fallback) {
-      return fallback;
-    }
-  } catch {
-    return { file: null, line: null };
-  }
-
-  return { file: null, line: null };
+export function getCallerLocation() {
+  const source = captureLogSource(getCallerLocation);
+  return source ?? { file: null, line: null, function: undefined };
 }
 
 export const serializeMessage = sanitizeLogMessage;
@@ -113,7 +46,7 @@ export function buildRecord(
   bindings: Record<string, unknown>,
   redaction: ResolvedRedactionConfig = resolveRedactionConfig()
 ): LogRecord {
-  const { file, line } = getCallerLocation();
+  const { file, line, function: functionName } = getCallerLocation();
   const serializedMessage = serializeMessage(message, redaction);
   const record: LogRecord = {
     timestamp: new Date().toISOString(),
@@ -128,6 +61,7 @@ export function buildRecord(
   }
 
   if (file) {
+    if (functionName) record.callerFunction = functionName;
     record.caller = line !== null ? `${file}:${line}` : file;
   }
 
@@ -162,7 +96,7 @@ export function buildStructuredRecord(
   bindings: Record<string, unknown>,
   redaction: ResolvedRedactionConfig = resolveRedactionConfig()
 ): LogRecord {
-  const { file, line } = getCallerLocation();
+  const { file, line, function: functionName } = getCallerLocation();
   const normalizedPayload = sanitizeLogValue(payload, redaction) as StructuredLogPayload;
   const traceId = getActiveRequestTraceId();
   const auth = getActiveRequestAuthContext();
@@ -172,6 +106,7 @@ export function buildStructuredRecord(
   };
 
   if (file) {
+    if (functionName) record.callerFunction = functionName;
     record.caller = line !== null ? `${file}:${line}` : file;
   }
 

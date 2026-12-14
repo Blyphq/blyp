@@ -205,6 +205,7 @@ export type {
   BlypConnectorsConfig,
   ClientLoggingConfig,
   BlypConfig,
+  CloudDestinationConfig,
   BlypUserConfig,
   BetterStackConnectorConfig,
   BetterStackErrorTrackingConfig,

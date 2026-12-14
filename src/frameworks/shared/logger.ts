@@ -219,6 +219,7 @@ export function resolveServerLogger<Ctx>(
   const resolvedConfig = resolveConfig({
     ...(config.level !== undefined ? { level: config.level } : {}),
     ...(config.pretty !== undefined ? { pretty: config.pretty } : {}),
+    ...(config.cloud !== undefined ? { cloud: config.cloud } : {}),
     ...(config.destination !== undefined ? { destination: config.destination } : {}),
     ...(config.s3 !== undefined ? { s3: config.s3 } : {}),
     ...(config.studio !== undefined ? { studio: config.studio } : {}),
@@ -251,6 +252,7 @@ export function resolveServerLogger<Ctx>(
     logDir,
     file,
     database,
+    cloud: resolvedConfig.cloud,
     s3: resolvedConfig.s3,
     studio: resolvedConfig.studio,
     connectors,

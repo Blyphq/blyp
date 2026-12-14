@@ -41,6 +41,37 @@ logger.success('Connected to database');
 logger.error('Payment failed', { orderId: 'ord_123' });
 ```
 
+## Connect to Blyp Cloud
+
+Create a project in [Blyp Cloud](https://cloud.blyp.dev) and copy its project key from Settings.
+Create an [account API key](https://cloud.blyp.dev/account/api-keys) as a member of that project.
+Set `BLYP_CLOUD_API_KEY` in your server environment and export it in the terminal running the CLI.
+Keep this secret out of browser code, shell history, and source control.
+
+From your Node.js or Bun application root, replace `blyp_proj_example` with the project key and run
+
+```sh
+npm install @blyp/core
+npx @blyp/cli cloud init blyp_proj_example
+npx @blyp/cli cloud test
+```
+
+The CLI writes `blyp.config.json` and sends a test event when you run `cloud test`.
+If you already have a config, merge the settings printed by `cloud init` into that file.
+Look for **Hello from Blyp CLI** in your project logs.
+
+In an async function on your server, try
+
+```ts
+import { logger } from '@blyp/core'
+
+logger.info('Hello from Blyp')
+const result = await logger.flush()
+if (result && result.status !== 'delivered') console.error(result)
+```
+
+Long-running servers flush automatically. Await `logger.flush()` before a short-lived process exits or a serverless invocation ends.
+
 ## Structured logs
 
 ```ts

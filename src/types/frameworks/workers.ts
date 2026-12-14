@@ -2,6 +2,16 @@ import type { RedactionConfig, ResolvedRedactionConfig } from '../core/config';
 import type { HttpRequestLog } from './http';
 import type { StructuredLog } from '../core/structured-log';
 
+export interface WorkersCloudOptions {
+  cloud: import('../core/config').CloudDestinationConfig;
+  waitUntil?: (work: Promise<void>) => void;
+  onDeliveryError?: () => void;
+  /** Route template, without dynamic IDs or query parameters. */
+  route?: string;
+  traceId?: string;
+  source?: import('../../shared/source-location').LogSource;
+}
+
 export interface WorkersLoggerConfig {
   env?: Record<string, unknown>;
   customProps?: (request: Request) => Record<string, unknown>;
@@ -23,7 +33,8 @@ export type WorkersLogLevel =
   | 'warning'
   | 'error'
   | 'success'
-  | 'critical';
+  | 'critical'
+  | 'table';
 
 export interface WorkersEmitOptions {
   response?: Response | { status: number };

@@ -31,6 +31,7 @@ function toStandaloneLoggerConfig(
   return {
     ...(config.level !== undefined ? { level: config.level } : {}),
     ...(config.pretty !== undefined ? { pretty: config.pretty } : {}),
+    ...(config.cloud !== undefined ? { cloud: config.cloud } : {}),
     ...(config.destination !== undefined ? { destination: config.destination } : {}),
     ...(config.logDir !== undefined ? { logDir: config.logDir } : {}),
     ...(config.file !== undefined ? { file: config.file } : {}),
