@@ -127,9 +127,22 @@ function updateConnectorDeliveryStatus(item, success) {
 
 function initializeSchema() {
   ensureReady();
+  adapter.exec(db, 'PRAGMA busy_timeout = 5000;');
+  // Simultaneous first opens can race on SQLite's journal-mode lock upgrade.
+  // SQLite can report BUSY immediately for this operation despite busy_timeout.
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      adapter.exec(db, 'PRAGMA journal_mode = WAL;');
+      break;
+    } catch (error) {
+      if (Date.now() >= deadline || (error.code !== 'SQLITE_BUSY' && error.message !== 'database is locked')) {
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 25);
+    }
+  }
   adapter.exec(db, [
-    'PRAGMA journal_mode = WAL;',
-    'PRAGMA busy_timeout = 5000;',
     'CREATE TABLE IF NOT EXISTS connector_queue_meta (schema_version INTEGER NOT NULL);',
     'DELETE FROM connector_queue_meta;',
     'INSERT INTO connector_queue_meta (schema_version) VALUES (2);',

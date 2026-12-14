@@ -1,8 +1,9 @@
-# 0.1.37 — Blyp Cloud
+# 0.1.38 — Blyp Cloud
 
 - Send logs to Blyp Cloud with the cloud destination or the `@blyp/core/cloud` connector.
 - Configure the project key separately from the server-side API key. Use `@blyp/cli@0.1.60` to initialize the configuration and send a test event.
 - Include source locations and repository metadata where available, with Cloudflare Workers support.
+- Retry transient SQLite journal-mode locks when multiple writers open a shared spool.
 
 # 0.1.36 — Cloudflare Agents events
 
