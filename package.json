@@ -1,6 +1,6 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.39",
+  "version": "0.1.40",
   "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
   "keywords": [
     "logger",
@@ -499,7 +499,7 @@
     "@tanstack/react-start": "^1",
     "ai": "^6 || ^7",
     "astro": "^6",
-    "drizzle-orm": "^0.36 || ^0.37 || ^0.38 || ^0.39 || ^0.40",
+    "drizzle-orm": "^0.36 || ^0.37 || ^0.38 || ^0.39 || ^0.40 || ^0.45",
     "elysia": "^1.4.27",
     "express": "^5",
     "fastify": "^5",
