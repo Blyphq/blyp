@@ -759,7 +759,7 @@ describe('package surface', () => {
       jiti: '2.6.1',
       pino: '9.14.0',
       'pino-pretty': '11.3.0',
-      zod: '3.25.76',
+      zod: '4.6.7',
     });
   });
 });
