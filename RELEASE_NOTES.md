@@ -1,3 +1,9 @@
+# 0.1.41 — Blyp Cloud batch retries
+
+- Retry a Cloud batch once after a network failure or HTTP 502, 503 or 504 without a Retry-After header. Both attempts share the original 4.5 second timeout.
+- Reuse the same payload and idempotency key so Cloud can recognize a batch whose acknowledgement was lost. Runtimes without Web Crypto UUID support continue to send once.
+- If you host your own ingestion endpoint, enable idempotency-key handling before upgrading to prevent duplicate events.
+
 # 0.1.40 — Blyp Cloud
 
 - Send logs to Blyp Cloud with the cloud destination or the `@blyp/core/cloud` connector.
