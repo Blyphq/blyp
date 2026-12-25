@@ -9,6 +9,7 @@ describe('Cloud destination', () => {
   const requests: { batch: CloudIngestBatch; headers: Headers; url: string }[] = [];
   let server: ReturnType<typeof Bun.serve>;
   let status: number;
+  let firstStatus: number | undefined;
   let accepted: number | undefined;
   const cloud = { projectKey: 'blyp_proj_test', apiKey: 'bly_test', host: '' };
 
@@ -16,12 +17,14 @@ describe('Cloud destination', () => {
     resetConfigCache();
     requests.length = 0;
     status = 200;
+    firstStatus = undefined;
     accepted = undefined;
     server = Bun.serve({
       hostname: '127.0.0.1', port: 0,
       async fetch(request) {
         const batch = await request.json() as CloudIngestBatch;
         requests.push({ batch, headers: request.headers, url: request.url });
+        if (firstStatus && requests.length === 1) return Response.json({}, { status: firstStatus });
         if (status === 413 && batch.events.length === 1) status = 200;
         return Response.json({ accepted: accepted ?? batch.events.length }, { status });
       },
@@ -72,7 +75,30 @@ describe('Cloud destination', () => {
     const sender = createCloudSender({ cloud });
     for (const message of ['first', 'last']) sender.send({ message, level: 'info', timestamp: new Date().toISOString() });
     await sender.flush();
+    expect(new Set(requests.map(r => r.headers.get('Idempotency-Key'))).size).toBe(3);
     expect(requests.slice(1).map(r => r.batch.events[0]?.message)).toEqual(['first', 'last']);
+  });
+
+  it('reuses the batch and key on a transient retry and rotates the key for identical new events', async () => {
+    firstStatus = 502;
+    const sender = createCloudSender({ cloud: { ...cloud, batchSize: 1 } });
+    const event = { level: 'info' as const, message: 'repeat', timestamp: new Date().toISOString() };
+    for (let i = 0; i < 2; i++) sender.send(event);
+    await sender.flush();
+    const keys = requests.map(r => r.headers.get('Idempotency-Key'));
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(requests[1]!.batch).toEqual(requests[0]!.batch);
+  });
+
+  it('stops after one retry when the gateway remains unavailable', async () => {
+    status = 503;
+    const sender = createCloudSender({ cloud });
+    sender.send({ level: 'info', message: 'down', timestamp: new Date().toISOString() });
+    await expect(sender.flush()).rejects.toThrow('503');
+    expect(requests).toHaveLength(2);
   });
 
   it('reports rejected credentials without exposing them', async () => {
@@ -82,6 +108,7 @@ describe('Cloud destination', () => {
     const result = await logger.flush();
     expect(result).toMatchObject({ status: 'failed', destinations: { sink: { error: expect.stringContaining('401') } } });
     expect(JSON.stringify(result)).not.toContain(cloud.apiKey);
+    expect(requests).toHaveLength(1);
   });
 
   it('captures the caller and thrown error with the correct function and deployment', async () => {

@@ -211,14 +211,32 @@ export function createCloudSender(config: BlypUserConfig): CloudSender {
   }
 
   async function deliver(records: LogRecord[]) {
-    const batch = buildIngestBatch(records, cloud.git);
-    const result = await fetch(endpoint, {
+    // Serialize once so retries replay the same batch. Split batches each get a new key.
+    const body = JSON.stringify(buildIngestBatch(records, cloud.git));
+    const key = globalThis.crypto?.randomUUID?.();
+    const signal = AbortSignal.timeout(4500);
+    const post = () => fetch(endpoint, {
       method: 'POST',
       redirect: 'manual', // Workers support manual redirects. Never forward credentials.
-      signal: AbortSignal.timeout(4500),
-      headers,
-      body: JSON.stringify(batch),
+      signal,
+      headers: key ? { ...headers, 'Idempotency-Key': key } : headers,
+      body,
     });
+    // Keep the original timeout budget. Older runtimes without Web Crypto send once.
+    async function deliverOnceOrRetry() {
+      try {
+        const response = await post();
+        if (!key || ![502, 503, 504].includes(response.status) || response.headers.has('Retry-After')) {
+          return response;
+        }
+        await response.body?.cancel();
+      } catch (error) {
+        if (!key || signal.aborted) throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100 + Math.random() * 100));
+      return post();
+    }
+    const result = await deliverOnceOrRetry();
     if (result.ok) {
       const receipt = await result.json() as { accepted?: number };
       if (receipt?.accepted !== records.length) report(new Error('Cloud did not acknowledge every event'));
