@@ -6,6 +6,7 @@ import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 const repoRoot = path.resolve(import.meta.dir, '..');
 const rootDeclarationPath = path.join(repoRoot, 'dist/index.d.ts');
 const elysiaLoggerDeclarationPath = path.join(repoRoot, 'dist/frameworks/elysia/logger.d.ts');
+const hyperLoggerDeclarationPath = path.join(repoRoot, 'dist/frameworks/hyperjs/index.d.ts');
 const typescriptBinPath = path.join(repoRoot, 'node_modules/.bin/tsc');
 let typesBuilt = false;
 
@@ -16,7 +17,7 @@ function ensureTypeDeclarations(): void {
     return;
   }
 
-  if (fs.existsSync(rootDeclarationPath) && fs.existsSync(elysiaLoggerDeclarationPath)) {
+  if ([rootDeclarationPath, elysiaLoggerDeclarationPath, hyperLoggerDeclarationPath].every(file => fs.existsSync(file))) {
     typesBuilt = true;
     return;
   }
@@ -105,6 +106,7 @@ describe('package surface', () => {
         workos: ['dist/workos/index.d.ts'],
         elysia: ['dist/frameworks/elysia/index.d.ts'],
         hono: ['dist/frameworks/hono/index.d.ts'],
+        hyperjs: ['dist/frameworks/hyperjs/index.d.ts'],
         express: ['dist/frameworks/express/index.d.ts'],
         fastify: ['dist/frameworks/fastify/index.d.ts'],
         nestjs: ['dist/frameworks/nestjs/index.d.ts'],
@@ -191,6 +193,11 @@ describe('package surface', () => {
         types: './dist/frameworks/hono/index.d.ts',
         import: './dist/hono.mjs',
         require: './dist/hono.js',
+      },
+      './hyperjs': {
+        types: './dist/frameworks/hyperjs/index.d.ts',
+        import: './dist/hyperjs.mjs',
+        require: './dist/hyperjs.js',
       },
       './express': {
         types: './dist/frameworks/express/index.d.ts',
@@ -521,6 +528,36 @@ describe('package surface', () => {
         authProvider: 'clerk',
         authActorId: 'user_1',
         authActorKind: 'user',
+      });
+    `);
+
+    expect(result.status).toBe(0);
+  });
+
+  it('types the Hyper plugin without a dependency on an app-local @hyper/core alias', () => {
+    const result = compileFixture(`
+      import {
+        createLogger, createHyperLogger, type HyperLoggerContext, type HyperLoggerConfig,
+      } from '@blyp/core/hyperjs';
+
+      interface Route {
+        method: 'GET';
+        path: string;
+        handler(input: { req: Request; ctx: HyperLoggerContext }): Response;
+      }
+
+      const config: HyperLoggerConfig = {
+        customProps: ({ req, route }) => ({ method: req.method, template: route?.path }),
+      };
+      const plugin: ReturnType<typeof createHyperLogger> = createLogger(config);
+      const transform: (route: Route) => Route = plugin.transformRoute;
+      transform({
+        method: 'GET',
+        path: '/orders',
+        handler({ ctx }) {
+          ctx.blypLog.info('orders');
+          return new Response(ctx.blypTraceId);
+        },
       });
     `);
 

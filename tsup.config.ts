@@ -11,6 +11,7 @@ export default defineConfig([
       standalone: 'src/frameworks/standalone/index.ts',
       elysia: 'src/frameworks/elysia/index.ts',
       hono: 'src/frameworks/hono/index.ts',
+      hyperjs: 'src/frameworks/hyperjs/index.ts',
       express: 'src/frameworks/express/index.ts',
       fastify: 'src/frameworks/fastify/index.ts',
       nestjs: 'src/frameworks/nestjs/index.ts',

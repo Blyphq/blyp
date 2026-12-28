@@ -221,7 +221,8 @@ function createBetterStackSenderForConfig(config: BlypConfig): BetterStackSender
   return loadOptionalModule<BetterStackSenderModule>(
     'betterstack',
     ['@logtail/node', '@sentry/node'],
-    '../connectors/betterstack/sender'
+    '@blyp/core/betterstack',
+    '../connectors/betterstack'
   ).createBetterStackSender(config);
 }
 
@@ -233,7 +234,8 @@ function createDatabuddySenderForConfig(config: BlypConfig): DatabuddySender {
   return loadOptionalModule<DatabuddySenderModule>(
     'databuddy',
     ['@databuddy/sdk'],
-    '../connectors/databuddy/sender'
+    '@blyp/core/databuddy',
+    '../connectors/databuddy'
   ).createDatabuddySender(config);
 }
 
@@ -285,7 +287,8 @@ function createHTTPRegistryForConfig(config: BlypConfig): HTTPRegistry {
   return loadOptionalModule<HTTPSenderModule>(
     'http',
     [],
-    '../connectors/http/sender'
+    '@blyp/core/http',
+    '../connectors/http'
   ).createHTTPRegistry(config);
 }
 

@@ -15,6 +15,7 @@ The test suite is split by concern instead of using one mixed catch-all file.
 - `file-logging.test.ts` - NDJSON persistence, rotation, and log reader coverage
 - `frameworks/elysia.test.ts` - Elysia integration coverage
 - `frameworks/hono.test.ts` - Hono integration coverage
+- `frameworks/hyperjs.test.ts` - HyperJS request lifecycle and client ingestion using the CLI’s offline core snapshot
 - `frameworks/express.test.ts` - Express integration coverage
 - `frameworks/fastify.test.ts` - Fastify integration coverage
 - `frameworks/nextjs.test.ts` - Next.js App Router integration coverage
@@ -76,6 +77,7 @@ The test suite covers:
 ### ✅ Server Frameworks
 - Elysia
 - Hono
+- HyperJS
 - Express
 - Fastify
 - Next.js App Router

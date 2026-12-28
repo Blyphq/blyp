@@ -185,3 +185,5 @@ export function captureDatabuddyException(
 ): void {
   createDatabuddyErrorTracker(config).capture(error, options);
 }
+
+export { createDatabuddySender } from './sender';

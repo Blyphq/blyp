@@ -19,6 +19,7 @@ try {
       "./file-logging.test.ts",
       "./frameworks/elysia.test.ts",
       "./frameworks/hono.test.ts",
+      "./frameworks/hyperjs.test.ts",
       "./frameworks/express.test.ts",
       "./frameworks/fastify.test.ts",
       "./frameworks/nextjs.test.ts",
@@ -48,4 +49,4 @@ console.log("   - Color Functions: ✅ Working");
 console.log("   - Standalone Logger: ✅ Working");
 console.log("   - Client Logger: ✅ Working");
 console.log("   - File Logging: ✅ Working");
-console.log("   - Server Frameworks: ✅ Elysia / Hono / Express / Fastify / Next.js / TanStack Start / SolidStart / SvelteKit / Farm.js");
+console.log("   - Server Frameworks: ✅ Elysia / Hono / HyperJS / Express / Fastify / Next.js / TanStack Start / SolidStart / SvelteKit / Farm.js");

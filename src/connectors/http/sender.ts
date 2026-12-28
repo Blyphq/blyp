@@ -355,6 +355,7 @@ function createSender(connector: ResolvedHTTPConnectorConfig): HTTPSender {
     createDefaultTransport(transportConnector);
 
   let deliveryBinder: ConnectorDeliveryBinder | null = null;
+  const pending = new Set<Promise<void>>();
 
   const dispatchBatch = async (records: LogRecord[]): Promise<ConnectorDispatchResult> => {
     for (const record of records) {
@@ -409,7 +410,7 @@ function createSender(connector: ResolvedHTTPConnectorConfig): HTTPSender {
       const source = options.source ?? 'server';
       const normalized = normalizeHTTPRecord(record, connector, source);
 
-      void Promise.resolve(transport.emit(normalized))
+      const delivery = Promise.resolve(transport.emit(normalized))
         .then(async (result) => {
           if (!result.ok) {
             warnOnce(
@@ -431,9 +432,13 @@ function createSender(connector: ResolvedHTTPConnectorConfig): HTTPSender {
             error
           );
         });
+      pending.add(delivery);
+      void delivery.then(() => pending.delete(delivery));
     },
     async flush() {
       try {
+        // Capture only sends accepted before this flush, including direct fetches.
+        await Promise.all([...pending]);
         if (transport.flush) {
           await transport.flush();
         }

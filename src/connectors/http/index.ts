@@ -24,7 +24,7 @@ export type {
   HTTPLogger,
   HTTPLoggerConfig,
 } from '../../types/connectors/http';
-export { normalizeHTTPRecord } from './sender';
+export { createHTTPRegistry, normalizeHTTPRecord } from './sender';
 
 function resolveSender(config: HTTPLoggerConfig = { name: '' }): HTTPSender {
   const registry = createHTTPRegistry(resolveConfig({

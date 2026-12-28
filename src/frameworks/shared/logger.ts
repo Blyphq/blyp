@@ -255,6 +255,7 @@ export function resolveServerLogger<Ctx>(
     cloud: resolvedConfig.cloud,
     s3: resolvedConfig.s3,
     studio: resolvedConfig.studio,
+    redact: config.redact,
     connectors,
   });
   const resolvedClientLogging = resolveClientLoggingConfig(

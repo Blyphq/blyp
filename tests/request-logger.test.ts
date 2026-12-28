@@ -20,6 +20,20 @@ describe('Request Scoped Logger', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
+  it('shares the active scope across separately bundled framework and root helpers', async () => {
+    // A distinct module URL loads a second copy as the published entrypoints do.
+    const modulePath = '../src/frameworks/shared/request-context.ts?second-bundle';
+    const other = await import(modulePath);
+    expect(other.runWithRequestContext).not.toBe(runWithRequestContext);
+
+    await runWithRequestContext(async () => {
+      setActiveRequestTraceId('trace_shared');
+      await Promise.resolve();
+      expect(other.getActiveRequestTraceId()).toBe('trace_shared');
+    });
+    expect(other.getActiveRequestTraceId()).toBeUndefined();
+  });
+
   it('keeps the active request trace id when structured defaults include a conflicting trace', async () => {
     runWithRequestContext(() => {
       setActiveRequestTraceId('trace_real');

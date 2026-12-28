@@ -861,7 +861,7 @@ await logger.flush();
 await logger.shutdown();
 ```
 
-Promise-based and hook-driven framework integrations such as Hono, Elysia, Next.js, React Router, Astro, Nitro, Nuxt, SolidStart, SvelteKit, and TanStack Start flush automatically in database mode so request logs are persisted before the response completes. For callback-style servers like Express, Fastify, and NestJS, call `await logger.flush()` at your own boundary when you need the same guarantee.
+Promise-based and hook-driven framework integrations such as Hono, HyperJS, Elysia, Next.js, React Router, Astro, Nitro, Nuxt, SolidStart, SvelteKit, and TanStack Start flush automatically in database mode so request logs are persisted before the response completes. For callback-style servers like Express, Fastify, and NestJS, call `await logger.flush()` at your own boundary when you need the same guarantee.
 
 ### CLI schema setup
 
@@ -1570,6 +1570,40 @@ app.get('/posts', (c) => {
   return c.json({ ok: true });
 });
 ```
+
+### HyperJS
+
+Try the [interactive HyperJS demo](../examples/hyperjs/README.md) to compare responses with their Blyp records across 14 scenarios.
+
+Register Blyp on the root [Hyper](https://hyperjs.ai/docs) app. This adapter runs on Bun. Hyper generates `@hyper/core` inside your app, so the only additional package you need is `@blyp/core`.
+
+```typescript
+// src/app.ts
+import { Hyper, ok } from '@hyper/core';
+import { createLogger, type HyperLoggerContext } from '@blyp/core/hyperjs';
+
+declare module '@hyper/core' {
+  interface AppContext extends HyperLoggerContext {}
+}
+
+export default new Hyper()
+  .use(createLogger({
+    ignorePaths: ['/health'],
+    customProps: ({ route }) => ({ route: route?.path }),
+  }))
+  .get('/health', 'ok')
+  .get('/orders/:id', ({ ctx, params }) => {
+    ctx.blypLog.info('Loaded order', { orderId: params.id });
+    return ok({ id: params.id, traceId: ctx.blypTraceId });
+  });
+```
+
+If you configured a different Hyper alias, use it in both the import and the module declaration. The declaration types the fields Blyp adds to `ctx`. You can omit it when you only need automatic logging.
+
+- `createLogger` and `createHyperLogger` are the same factory. The plugin logs the final status and pathname, including thrown errors, 404s and 405s. It adds `x-blyp-trace-id` to the response and leaves Hyper in charge of formatting the body.
+- In handlers, `ctx.blypLog` and the root `createStructuredLog()` helper share the request trace and resolved auth. Calling `.emit()` replaces the automatic request record. `ctx.blypStartTime` is the start time from `performance.now()`.
+- By default, Blyp accepts client logs on unmatched `POST /inngest` requests. An existing matching route takes priority. Use `clientLogging: false` to disable ingestion or configure `clientLogging.path` and `clientLogging.validate`. This endpoint runs in Hyper's [onNotFound hook](https://hyperjs.ai/docs/middleware), outside route middleware.
+- To avoid duplicate access logs in a template that already uses `@hyper/log`, remove that plugin or set `autoLogging: false` and `logErrors: false` in Blyp.
 
 ### Express
 

@@ -1,12 +1,13 @@
 {
   "name": "@blyp/core",
   "version": "0.1.41",
-  "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
+  "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, HyperJS, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
   "keywords": [
     "logger",
     "pino",
     "elysia",
     "farmjs",
+    "hyperjs",
     "standalone",
     "bun",
     "typescript",
@@ -44,6 +45,9 @@
       ],
       "hono": [
         "dist/frameworks/hono/index.d.ts"
+      ],
+      "hyperjs": [
+        "dist/frameworks/hyperjs/index.d.ts"
       ],
       "express": [
         "dist/frameworks/express/index.d.ts"
@@ -202,6 +206,11 @@
       "types": "./dist/frameworks/hono/index.d.ts",
       "import": "./dist/hono.mjs",
       "require": "./dist/hono.js"
+    },
+    "./hyperjs": {
+      "types": "./dist/frameworks/hyperjs/index.d.ts",
+      "import": "./dist/hyperjs.mjs",
+      "require": "./dist/hyperjs.js"
     },
     "./express": {
       "types": "./dist/frameworks/express/index.d.ts",
@@ -457,6 +466,7 @@
     "@sentry/node": "10.43.0",
     "@types/bun": "1.3.11",
     "@types/express": "5.0.6",
+    "@usehyper/cli": "1.4.0",
     "ai": "6.0.137",
     "better-auth": "1.6.5",
     "convex": "1.39.1",
