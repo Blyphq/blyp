@@ -5,13 +5,21 @@ on:
     types:
       - published
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Check the current package version without uploading it
+        type: boolean
+        default: true
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   publish:
+    if: github.event_name == 'release' || !inputs.verify_only
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
 
     steps:
@@ -59,15 +67,34 @@ jobs:
       - name: Publish the tagged release with provenance
         run: npm publish --access public --tag latest --provenance
 
+  # npm may accept the upload several minutes before making the version visible.
+  # A failed verification job can be rerun without repeating the publication.
+  verify:
+    needs: publish
+    if: >-
+      !cancelled() && (needs.publish.result == 'success' ||
+      (github.event_name == 'workflow_dispatch' && inputs.verify_only))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - name: Verify the registry tag and provenance
         run: |
           version=$(node -p 'require("./package.json").version')
-          for attempt in {1..12}; do
-            if [ "$(npm view @blyp/core@latest version)" = "$version" ] &&
-              [ "$(npm view "@blyp/core@$version" dist.attestations.provenance.predicateType)" = "https://slsa.dev/provenance/v1" ]; then
+          for attempt in {1..60}; do
+            if [ "$(npm view --prefer-online @blyp/core@latest version)" = "$version" ] &&
+              [ "$(npm view --prefer-online "@blyp/core@$version" dist.attestations.provenance.predicateType)" = "https://slsa.dev/provenance/v1" ]; then
+              echo "Confirmed @blyp/core@$version on latest with SLSA provenance."
               exit 0
             fi
-            sleep 5
+            sleep 15
           done
-          echo "::error::Check the published version and provenance before retrying."
+          echo "::error::Check registry processing and rerun only the verify job."
           exit 1
