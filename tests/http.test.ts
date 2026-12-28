@@ -187,6 +187,30 @@ describe('HTTP Connector', () => {
     expect(emitted[2]?.payload.metadata?.traceId).toBeUndefined();
   });
 
+  it('waits for in-flight HTTP sends when flushing a storageless logger', async () => {
+    const gate = Promise.withResolvers<void>();
+    let delivered = false;
+    setHTTPTestHooks({
+      createTransport: () => ({
+        async emit() {
+          await gate.promise;
+          delivered = true;
+          return { ok: true };
+        },
+      }),
+    });
+    const logger = createStandaloneLogger({
+      pretty: false, destination: 'none',
+      connectors: { http: [{ name: 'webhook', enabled: true, endpoint: 'https://logs.example.test' }] },
+    });
+    logger.info('pending');
+    const flushed = logger.flush().then(() => delivered);
+    await Bun.sleep(5);
+    gate.resolve();
+    expect(await flushed).toBe(true);
+    await logger.shutdown();
+  });
+
   it('does not auto-forward regular Blyp logs in manual mode', () => {
     const emitted: HTTPNormalizedRecord[] = [];
     setHTTPTestHooks({

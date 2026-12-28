@@ -184,3 +184,5 @@ export function createStructuredBetterStackLogger<
     },
   }) as StructuredLog<TFields>;
 }
+
+export { createBetterStackSender } from './sender';

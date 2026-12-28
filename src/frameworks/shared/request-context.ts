@@ -10,7 +10,13 @@ export type {
   BlypRequestContextStore,
 } from '../../types/frameworks/request-context';
 
-const requestContextStorage = new AsyncLocalStorage<BlypRequestContextStore>();
+// The root package and framework subpaths are built as independent bundles.
+// They need the same store for root helpers to see the active request.
+const storageKey = Symbol.for('blyp.request-context.v1');
+const root = globalThis as typeof globalThis & {
+  [storageKey]?: AsyncLocalStorage<BlypRequestContextStore>;
+};
+const requestContextStorage = root[storageKey] ??= new AsyncLocalStorage<BlypRequestContextStore>();
 
 function createStore(): BlypRequestContextStore {
   return {

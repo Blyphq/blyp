@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blyp × HyperJS · Trace explorer</title>
+  <link rel="stylesheet" href="/demo/styles.css">
+  <link rel="icon" href="data:,">
+  <script type="module" src="/demo/inspector.js"></script>
+</head>
+<body>
+  <header><div class="wrap">
+    <div class="brand">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="currentColor"/>
+        <path d="M5 19h6l4-10 5 18 4-11 2 3h5" fill="none" stroke="white" stroke-linejoin="round" stroke-width="2.6"/>
+      </svg>
+      <b>blyp</b><span>×</span> HyperJS
+    </div>
+    <div class="local">Local demo</div>
+  </div></header>
+  <main class="wrap">
+    <div class="heading">
+      <h1>Trace explorer</h1>
+      <div role="status" id="progress">Loading scenarios…</div>
+      <button id="all" disabled>Run all</button>
+    </div>
+    <div class="workspace">
+      <nav aria-label="Request scenarios" id="scenarios"></nav>
+      <select id="picker" aria-label="Request scenario"></select>
+      <section id="inspector" aria-label="Selected scenario" hidden>
+        <h2 id="title"></h2>
+        <p id="note"></p>
+        <div class="request">
+          <strong id="method"></strong><code id="path"></code>
+          <button id="run"><span aria-hidden="true">▶</span> Run request</button>
+        </div>
+        <p id="error" role="alert" hidden></p>
+        <div id="result" hidden>
+          <div class="meta">
+            <strong id="verdict"></strong>
+            <span id="time"></span>
+            <button id="copy" title="Copy trace ID" aria-label="Copy trace ID">
+              <code id="trace"></code>
+              <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M3 11H2V2h9v1"/>
+              </svg>
+            </button>
+          </div>
+          <div class="panes">
+            <section class="response">
+              <h3>Response <code id="status"></code></h3>
+              <pre id="body"></pre>
+              <details id="headers"><summary>Headers</summary><pre></pre></details>
+            </section>
+            <section class="logs">
+              <h3>Blyp records <code id="count"></code></h3>
+              <div id="events"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

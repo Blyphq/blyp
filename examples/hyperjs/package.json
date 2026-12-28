@@ -1,0 +1,22 @@
+{
+  "name": "blyp-hyperjs-demo",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "postinstall": "bun restore-hyper.mjs",
+    "dev": "bun --watch src/server.ts",
+    "start": "bun src/server.ts",
+    "build": "bun build src/server.ts --target=bun --packages=external --outdir=dist",
+    "test": "bun test test/",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@blyp/core": "link:../..",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@usehyper/cli": "1.4.0",
+    "typescript": "5.9.3"
+  }
+}

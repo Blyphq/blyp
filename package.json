@@ -1,27 +1,38 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.40",
-  "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
+  "version": "0.1.43",
+  "description": "Open-source logging for JavaScript and TypeScript. Trace requests and group events on Node.js and Bun with adapters for HyperJS, Next.js, Hono and Express.",
   "keywords": [
     "logger",
     "pino",
     "elysia",
     "farmjs",
+    "hyperjs",
     "standalone",
     "bun",
     "typescript",
-    "logging"
+    "logging",
+    "javascript",
+    "nodejs",
+    "structured-logging",
+    "observability",
+    "nextjs",
+    "hono",
+    "express",
+    "opentelemetry",
+    "request-tracing",
+    "log-viewer"
   ],
   "author": "Mohammed Ibrahim",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Blyphq/blyp.git"
+    "url": "git+https://github.com/Blyphq/blyp.git"
   },
   "bugs": {
     "url": "https://github.com/Blyphq/blyp/issues"
   },
-  "homepage": "https://github.com/Blyphq/blyp#readme",
+  "homepage": "https://www.blyp.dev/",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -44,6 +55,9 @@
       ],
       "hono": [
         "dist/frameworks/hono/index.d.ts"
+      ],
+      "hyperjs": [
+        "dist/frameworks/hyperjs/index.d.ts"
       ],
       "express": [
         "dist/frameworks/express/index.d.ts"
@@ -202,6 +216,11 @@
       "types": "./dist/frameworks/hono/index.d.ts",
       "import": "./dist/hono.mjs",
       "require": "./dist/hono.js"
+    },
+    "./hyperjs": {
+      "types": "./dist/frameworks/hyperjs/index.d.ts",
+      "import": "./dist/hyperjs.mjs",
+      "require": "./dist/hyperjs.js"
     },
     "./express": {
       "types": "./dist/frameworks/express/index.d.ts",
@@ -409,7 +428,8 @@
     "README.md",
     "STABILITY.md",
     "docs/connectors",
-    "RELEASE_NOTES.md"
+    "RELEASE_NOTES.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"
@@ -457,6 +477,7 @@
     "@sentry/node": "10.43.0",
     "@types/bun": "1.3.11",
     "@types/express": "5.0.6",
+    "@usehyper/cli": "1.4.0",
     "ai": "6.0.137",
     "better-auth": "1.6.5",
     "convex": "1.39.1",
