@@ -1,3 +1,10 @@
+# 0.1.42 — HyperJS integration
+
+- Register `createLogger()` from `@blyp/core/hyperjs` on a root Hyper app to log requests and errors, use request-scoped structured logs, and ingest browser events on unmatched POSTs.
+- Try the [interactive demo](https://github.com/Blyphq/blyp/tree/v0.1.42/examples/hyperjs) or follow the [HyperJS guide](https://www.blyp.dev/docs/integrations/hyperjs).
+- Keep request context across separately bundled entrypoints and apply custom redaction keys to framework logs.
+- Fix HTTP, Better Stack and Databuddy connector loading in published builds. HTTP flushes now wait for pending sends.
+
 # 0.1.41 — Blyp Cloud batch retries
 
 - Retry a Cloud batch once after a network failure or HTTP 502, 503 or 504 without a Retry-After header. Both attempts share the original 4.5 second timeout.
