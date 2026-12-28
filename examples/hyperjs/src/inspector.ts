@@ -12,8 +12,14 @@ async function recordsFor(logDir: string, traceId: string) {
   const records = [];
   for (const line of (await file.text()).split('\n')) {
     if (!line.includes(traceId)) continue;
-    const row = JSON.parse(line);
-    if (row.traceId !== traceId) continue;
+    // A concurrent write can leave a partial final line in this snapshot.
+    let row;
+    try {
+      row = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (row?.traceId !== traceId) continue;
     const data = row.data ?? {};
     const fields = {
       type: data.type, method: data.method ?? row.method, path: data.url ?? row.path,

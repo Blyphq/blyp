@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hyper, type HyperApp } from '@hyper/core';
@@ -160,6 +160,17 @@ for (const native of [false, true]) {
 }
 
 describe('Plugin controls', () => {
+  test('reads the configured file directory and skips incomplete trace records', async () => {
+    const dir = join(logDir, 'custom');
+    const send = setup({ file: { dir } });
+    const id = (await send('/orders/1042')).headers.get('x-blyp-trace-id');
+    expect(id).toBeTruthy();
+    appendFileSync(join(dir, 'log.ndjson'), `{"traceId":"${id}",`);
+    const response = await send('/demo/traces/' + id);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toHaveLength(2);
+  });
+
   test('serves the inspector and its assets without logging the inspector itself', async () => {
     const send = setup({}, true);
     for (const [path, content] of [['/', 'Trace explorer'], ['/demo/styles.css', '.workspace'], ['/demo/inspector.js', 'function renderRecord']] as const) {

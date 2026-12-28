@@ -74,6 +74,6 @@ export function createApp(options: HyperLoggerConfig = {}) {
       return ok({ bytes });
     });
 
-  addInspector(app, logDir);
+  addInspector(app, options.file?.dir || logDir);
   return app;
 }

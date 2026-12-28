@@ -30,7 +30,7 @@ import {
 export function createHyperLogger(config: HyperLoggerConfig = {}): HyperLoggerPlugin {
   const shared = resolveServerLogger(config);
   const requests = new WeakMap<Request, ReturnType<typeof start>>();
-  const handlers = new WeakMap<object, ReturnType<typeof AsyncLocalStorage.snapshot>>();
+  const handlers = new WeakMap<object, ReturnType<typeof start>>();
 
   function start(args: HyperLogContext) {
     const { req } = args;
@@ -41,10 +41,20 @@ export function createHyperLogger(config: HyperLoggerConfig = {}): HyperLoggerPl
       const traceId = createRequestTraceId();
       setActiveRequestTraceId(traceId);
       const run = AsyncLocalStorage.snapshot();
-      const state = { context: { ...args }, startTime, path, traceId, telemetry, run };
+      const state = { context: { ...args }, startTime, path, traceId, telemetry, run, streaming: false };
       requests.set(req, state);
       return state;
     }));
+  }
+
+  // Hyper's onResponse observes the final response but cannot replace it.
+  // Wrap streamed handler results here only when a telemetry runtime is active.
+  function observeBody<T>(state: ReturnType<typeof start>, value: T): T {
+    const response = value instanceof ReadableStream ? new Response(value) : value;
+    if (!(response instanceof Response) || !response.body || response.bodyUsed || response.body.locked) return value;
+    const wrapped = state.telemetry.response(response, state.context.route?.path);
+    state.streaming = true;
+    return (value instanceof ReadableStream ? wrapped.body : wrapped) as T;
   }
 
   return {
@@ -56,16 +66,24 @@ export function createHyperLogger(config: HyperLoggerConfig = {}): HyperLoggerPl
       return {
         ...route,
         handler(input) {
-          const run = handlers.get(input.ctx);
-          return run ? run(() => route.handler(input)) : route.handler(input);
+          const state = handlers.get(input.ctx);
+          if (!state) return route.handler(input);
+          return state.run(() => {
+            const result = route.handler(input);
+            if (state.context.req.method === 'HEAD' || !state.telemetry.context()) return result;
+            return result instanceof Promise
+              ? result.then(value => observeBody(state, value)) as typeof result
+              : observeBody(state, result);
+          });
         },
       };
     },
     request: {
       before(args) {
         const { req, ctx } = args;
-        const { context, run, traceId, startTime, path } = start(args);
-        handlers.set(ctx, run);
+        const state = start(args);
+        const { context, run, traceId, startTime, path } = state;
+        handlers.set(ctx, state);
         return run(() => {
           Object.assign(ctx, {
             blypTraceId: traceId,
@@ -121,7 +139,11 @@ export function createHyperLogger(config: HyperLoggerConfig = {}): HyperLoggerPl
         const { error, route } = context;
         const duration = Math.round(performance.now() - startTime);
         try {
-          res.headers.set(BLYP_TRACE_HEADER, traceId);
+          try {
+            res.headers.set(BLYP_TRACE_HEADER, traceId);
+          } catch {
+            // A read-only response from another plugin must still be logged.
+          }
           run(() => {
             if (hasStructuredLogBeenEmitted()) return;
             if (error !== undefined || isErrorStatus(res.status)) {
@@ -135,7 +157,9 @@ export function createHyperLogger(config: HyperLoggerConfig = {}): HyperLoggerPl
             }
           });
         } finally {
-          telemetry.finish(res.status, route?.path, error);
+          if (!state.streaming || error !== undefined || !res.body) {
+            telemetry.finish(res.status, route?.path, error);
+          }
           await flushServerLoggerSafely(shared);
         }
       },

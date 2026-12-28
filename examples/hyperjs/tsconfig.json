@@ -11,7 +11,7 @@
     "allowImportingTsExtensions": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["@types/bun"],
+    "types": ["bun"],
     "paths": {
       "@hyper/*": ["./src/hyper/*", "./src/hyper/*/index.ts"]
     }

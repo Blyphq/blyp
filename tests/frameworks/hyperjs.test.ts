@@ -1,3 +1,5 @@
+import * as api from '@opentelemetry/api';
+import { registerRequestTelemetry } from '../../src/connectors/newrelic/request-runtime';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'bun:test';
@@ -57,6 +59,44 @@ describe('HyperJS integration', () => {
   function records() {
     return readJsonLines(path.join(logDir, 'log.ndjson'));
   }
+
+  it('finishes telemetry on stream completion, cancellation and read failure', async () => {
+    const statuses: unknown[] = [];
+    const serviceName = 'hyper-stream';
+    const unregister = registerRequestTelemetry({
+      api, serviceName,
+      requestCount: { add(_, attributes) { statuses.push(attributes['http.response.status_code']); } },
+    });
+    const app = server({ connectors: { newrelic: { serviceName, enabled: false } } })
+      .get('/stream', async () => new Response(new Blob(['ok']).stream()))
+      .get('/cancel', () => new ReadableStream())
+      .get('/fail', () => new Response(new ReadableStream({
+        pull(controller) { controller.error(new Error('stream failed')); },
+      }))).build();
+    try {
+      const response = await app.fetch(request('/stream'));
+      expect(statuses).toEqual([]);
+      expect(await response.text()).toBe('ok');
+      expect(statuses).toEqual([200]);
+      await (await app.fetch(request('/cancel'))).body.cancel();
+      expect(statuses).toEqual([200, 499]);
+      const failed = await app.fetch(request('/fail'));
+      await expect(failed.text()).rejects.toThrow('stream failed');
+      expect(statuses).toEqual([200, 499, 500]);
+    } finally {
+      unregister();
+      await app.dispose();
+    }
+  });
+
+  it('keeps the location and trace header on a native redirect', async () => {
+    const app = server().get('/go', () => Response.redirect('http://localhost/next')).build();
+    const response = await app.fetch(request('/go'));
+    await app.dispose();
+    expect(response.headers.get('location')).toBe('http://localhost/next');
+    expect(response.headers.get('x-blyp-trace-id')).toBe(records()[0]?.traceId);
+    expect(records()[0]?.data).toMatchObject({ statusCode: 302 });
+  });
 
   it('isolates concurrent handlers, propagates traces and redacts custom fields', async () => {
     expect(createLogger).toBe(createHyperLogger);
