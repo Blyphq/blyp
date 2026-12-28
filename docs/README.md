@@ -488,7 +488,7 @@ const model = blypModel(anthropic('claude-sonnet-4-5'), {
 Use `@blyp/core/ai/cloudflare` with Agents `~0.30.0` to log native lifecycle, RPC, tool, scheduling, workflow, MCP, chat recovery, and error events. The adapter implements Cloudflare's [Observability interface](https://developers.cloudflare.com/agents/runtime/operations/observability/diagnostics-channels/).
 
 ```bash
-bun add @blyp/core agents@~0.30.0
+bun add @blyp/core@latest agents@~0.30.0
 bun add zod@^4 @modelcontextprotocol/client@2.3.1 @modelcontextprotocol/server@2.3.1 @modelcontextprotocol/sdk@1.32.1
 ```
 
@@ -550,7 +550,7 @@ This integration logs individual native events. It does not aggregate turns or c
 Use Node.js 24 or newer and Eve `~0.80.1`. Install Eve's required AI SDK 7 peer in your Eve application:
 
 ```bash
-bun add @blyp/core eve@~0.80.1 ai@^7.0.137
+bun add @blyp/core@latest eve@~0.80.1 ai@^7.0.137
 ```
 
 The Eve hook uses `eve/hooks` and `eve/context`; it does not wrap the AI SDK model. Blyp's separate `ai/vercel` adapter currently targets AI SDK 6. If you also use that adapter, keep its SDK 6 integration separate from your Eve application's SDK 7 dependency. The package accepts either major as an optional peer because these entrypoints target different SDK versions.

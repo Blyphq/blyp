@@ -1,6 +1,6 @@
 # CarsXE migration
 
-Remove the version-checked bundle patch/install hook after installing a Blyp release containing these fixes. Keep native PostHog analytics adapters and application Sentry framework initialization. Install `@blyp/core@0.1.32` for these fixes. The earlier local validation package was `0.1.32-carsxe.1`; published 0.1.31 does not contain these fixes.
+Remove the version-checked bundle patch/install hook after installing a Blyp release containing these fixes. Keep native PostHog analytics adapters and application Sentry framework initialization. Install `@blyp/core@latest` to pick up the fixes introduced in 0.1.32. The earlier local validation package was `0.1.32-carsxe.1`; published 0.1.31 does not contain these fixes.
 
 ```ts
 import * as Sentry from '@sentry/node'; // or the application's Sentry Next.js server SDK

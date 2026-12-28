@@ -20,10 +20,10 @@ It gives you structured logging, framework adapters, client-to-server log ingest
 ## Installation
 
 ```bash
-bun add @blyp/core
+bun add @blyp/core@latest
 ```
 
-`npm install @blyp/core` | `pnpm add @blyp/core` | `yarn add @blyp/core`
+`npm install @blyp/core@latest` | `pnpm add @blyp/core@latest` | `yarn add @blyp/core@latest`
 
 If you use the Expo logger, also install `expo-network`.
 
@@ -51,7 +51,7 @@ Keep this secret out of browser code, shell history, and source control.
 From your Node.js or Bun application root, replace `blyp_proj_example` with the project key and run
 
 ```sh
-npm install @blyp/core
+npm install @blyp/core@latest
 npx @blyp/cli cloud init blyp_proj_example
 npx @blyp/cli cloud test
 ```
