@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -271,7 +271,15 @@ describe('Plugin controls', () => {
     expect((await forward('local')).status).toBe(204);
     expect(received.at(-1)).toMatchObject({ source: 'client' });
     status = 503;
-    expect((await send('/latest')).status).toBe(302);
+    const deliveryErrors = spyOn(console, 'error');
+    try {
+      expect((await send('/latest')).status).toBe(302);
+      expect(deliveryErrors).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to deliver log to HTTP target "local"'), 'HTTP 503'
+      );
+    } finally {
+      deliveryErrors.mockRestore();
+    }
     expect(received.at(-1)).toMatchObject({ payload: { data: { url: '/latest' } } });
     expect(records()).toHaveLength(0);
   });
