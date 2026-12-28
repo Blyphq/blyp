@@ -1,7 +1,6 @@
-# Blyp Logger
+# Blyp · Open-source logging for JavaScript and TypeScript
 
-**Blyp** is a TypeScript logger for standalone apps and modern web frameworks.
-It gives you structured logging, framework adapters, client-to-server log ingestion, and optional connectors without turning the root README into a full manual.
+[Blyp](https://www.blyp.dev/) is an open-source logging library for JavaScript and TypeScript with structured logging, request tracing, framework integrations and a local log viewer. Use `@blyp/core` on Node.js or Bun and inspect local files in [Blyp Studio](https://www.blyp.dev/docs/cli) through the CLI. [Blyp Cloud](https://cloud.blyp.dev/) is a separate managed service.
 
 [![Bun](https://img.shields.io/badge/Bun-1.2+-000000?style=flat&logo=bun)](https://bun.sh)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-3178C6?style=flat&logo=typescript)](https://www.typescriptlang.org)
@@ -14,16 +13,16 @@ It gives you structured logging, framework adapters, client-to-server log ingest
 - Redact common secrets before logs reach output or downstream sinks.
 - Ingest logs from browser and Expo apps into your backend flow.
 - Forward logs to optional connectors such as New Relic, PostHog, Better Stack, Sentry, Databuddy, named HTTP endpoints, and OTLP targets.
-- Built for Bun-first setups with support for supported Node runtimes.
+- Run the same JavaScript example on Node.js or Bun. The HyperJS plugin requires Bun.
 - Full TypeScript support across the main package and subpath exports.
 
 ## Installation
 
 ```bash
-bun add @blyp/core@latest
+npm install @blyp/core@latest
 ```
 
-`npm install @blyp/core@latest` | `pnpm add @blyp/core@latest` | `yarn add @blyp/core@latest`
+`pnpm add @blyp/core@latest` | `yarn add @blyp/core@latest` | `bun add @blyp/core@latest`
 
 If you use the Expo logger, also install `expo-network`.
 
@@ -31,15 +30,39 @@ If you use the Expo logger, also install `expo-network`.
 npx expo install expo-network
 ```
 
-## Quick start
+## JavaScript quick start
+
+Save this as `checkout.mjs`. Run `node checkout.mjs` or `bun checkout.mjs` from your application directory.
+
+```js
+import { logger } from '@blyp/core'
+
+logger.info('Payment captured', { orderId: 'ord_42', amountCents: 2500 })
+await logger.flush()
+```
+
+## TypeScript quick start
+
+Keep related steps together in one [structured event](https://www.blyp.dev/docs/structured-logs). Save this as `checkout.ts` and run `bun checkout.ts` or use your project's TypeScript runner.
 
 ```ts
-import { logger } from '@blyp/core';
+import { createStructuredLog, logger } from '@blyp/core'
 
-logger.info('Server started', { port: 3000 });
-logger.success('Connected to database');
-logger.error('Payment failed', { orderId: 'ord_123' });
+const order: { id: string; items: number } = { id: 'ord_42', items: 2 }
+const event = createStructuredLog('checkout', { orderId: order.id })
+event.set({ items: order.items })
+event.info('Payment captured')
+event.emit({ status: 200, message: 'Checkout complete' })
+await logger.flush()
 ```
+
+In both examples, look for `ord_42` in `logs/log.ndjson` with the default server settings. Run `npx @blyp/cli studio` from the same directory to inspect the result.
+
+## Add request logging
+
+For [HyperJS on Bun](https://www.blyp.dev/docs/integrations/hyperjs), register `createLogger()` from `@blyp/core/hyperjs` once on the root app. Match `ctx.blypTraceId` to the `x-blyp-trace-id` response header. Try the [local trace explorer](https://github.com/Blyphq/blyp/tree/v0.1.42/examples/hyperjs) or [follow the HyperJS tutorial](https://www.blyp.dev/docs/guides/hyperjs-logging).
+
+Explore the [logging guides](https://www.blyp.dev/docs/guides), [compare JavaScript and TypeScript loggers](https://www.blyp.dev/docs/guides/javascript-typescript-logging-libraries), or see [how Pino, Winston and Blyp handle a failed checkout](https://www.blyp.dev/docs/guides/pino-vs-winston-vs-blyp).
 
 ## Connect to Blyp Cloud
 
@@ -241,7 +264,7 @@ bun run type-check
 
 ## License
 
-MIT
+[MIT](https://github.com/Blyphq/blyp/blob/main/LICENSE)
 
 ## Storageless ingestion
 

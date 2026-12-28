@@ -1,7 +1,7 @@
 {
   "name": "@blyp/core",
   "version": "0.1.42",
-  "description": "A high-performance, modular logger with Bun-first runtime detection and TypeScript support. Built on Pino and supports Elysia, Hono, HyperJS, Express, Fastify, NestJS, Next.js App Router, Farm.js, React Router, Astro, Nitro, Nuxt, TanStack Start, SolidStart, and SvelteKit.",
+  "description": "Open-source logging for JavaScript and TypeScript. Trace requests and group events on Node.js and Bun with adapters for HyperJS, Next.js, Hono and Express.",
   "keywords": [
     "logger",
     "pino",
@@ -11,7 +11,17 @@
     "standalone",
     "bun",
     "typescript",
-    "logging"
+    "logging",
+    "javascript",
+    "nodejs",
+    "structured-logging",
+    "observability",
+    "nextjs",
+    "hono",
+    "express",
+    "opentelemetry",
+    "request-tracing",
+    "log-viewer"
   ],
   "author": "Mohammed Ibrahim",
   "license": "MIT",
@@ -22,7 +32,7 @@
   "bugs": {
     "url": "https://github.com/Blyphq/blyp/issues"
   },
-  "homepage": "https://github.com/Blyphq/blyp#readme",
+  "homepage": "https://www.blyp.dev/",
   "main": "./dist/index.js",
   "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
@@ -418,7 +428,8 @@
     "README.md",
     "STABILITY.md",
     "docs/connectors",
-    "RELEASE_NOTES.md"
+    "RELEASE_NOTES.md",
+    "LICENSE"
   ],
   "publishConfig": {
     "access": "public"
