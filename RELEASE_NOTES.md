@@ -1,3 +1,9 @@
+# 0.1.43 — Package provenance and logging guides
+
+- Publish Core from GitHub Actions with npm provenance. Install the current release with `npm install @blyp/core@latest`.
+- Include the MIT license and [JavaScript and TypeScript quick starts](https://www.blyp.dev/docs/guides/javascript-typescript-logging-libraries).
+- Follow an order in the [HyperJS tracing tutorial](https://www.blyp.dev/docs/guides/hyperjs-logging). The runtime API is unchanged from 0.1.42.
+
 # 0.1.42 — HyperJS integration
 
 - Register `createLogger()` from `@blyp/core/hyperjs` on a root Hyper app to log requests and errors, use request-scoped structured logs, and ingest browser events on unmatched POSTs.

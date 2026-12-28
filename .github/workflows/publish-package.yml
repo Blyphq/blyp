@@ -17,6 +17,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Match the release tag to the package
+        run: test "$GITHUB_REF" = "refs/tags/v$(node -p 'require("./package.json").version')"
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -25,7 +30,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -48,7 +52,22 @@ jobs:
       - name: Audit production dependencies
         run: bash .github/scripts/audit-production-deps.sh
 
-      - name: Publish package
-        run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Authenticate through the npm trusted publisher for this workflow.
+      - name: Install an OIDC-capable npm CLI
+        run: npm install --global npm@12.2.3
+
+      - name: Publish the tagged release with provenance
+        run: npm publish --access public --tag latest --provenance
+
+      - name: Verify the registry tag and provenance
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          for attempt in {1..12}; do
+            if [ "$(npm view @blyp/core@latest version)" = "$version" ] &&
+              [ "$(npm view "@blyp/core@$version" dist.attestations.provenance.predicateType)" = "https://slsa.dev/provenance/v1" ]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Check the published version and provenance before retrying."
+          exit 1

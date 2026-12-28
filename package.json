@@ -1,6 +1,6 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.42",
+  "version": "0.1.43",
   "description": "Open-source logging for JavaScript and TypeScript. Trace requests and group events on Node.js and Bun with adapters for HyperJS, Next.js, Hono and Express.",
   "keywords": [
     "logger",
@@ -27,7 +27,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Blyphq/blyp.git"
+    "url": "git+https://github.com/Blyphq/blyp.git"
   },
   "bugs": {
     "url": "https://github.com/Blyphq/blyp/issues"
