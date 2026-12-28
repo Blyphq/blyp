@@ -13,16 +13,16 @@
 - Redact common secrets before logs reach output or downstream sinks.
 - Ingest logs from browser and Expo apps into your backend flow.
 - Forward logs to optional connectors such as New Relic, PostHog, Better Stack, Sentry, Databuddy, named HTTP endpoints, and OTLP targets.
-- Built for Bun-first setups with support for supported Node runtimes.
+- Run the same JavaScript example on Node.js or Bun. The HyperJS plugin requires Bun.
 - Full TypeScript support across the main package and subpath exports.
 
 ## Installation
 
 ```bash
-bun add @blyp/core@latest
+npm install @blyp/core@latest
 ```
 
-`npm install @blyp/core@latest` | `pnpm add @blyp/core@latest` | `yarn add @blyp/core@latest`
+`pnpm add @blyp/core@latest` | `yarn add @blyp/core@latest` | `bun add @blyp/core@latest`
 
 If you use the Expo logger, also install `expo-network`.
 
