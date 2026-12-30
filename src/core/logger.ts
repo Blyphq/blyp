@@ -3,6 +3,7 @@ import pino from 'pino';
 import { loadOptionalModule } from './optional-module';
 import { loadPinoPretty } from './pino-pretty-loader';
 import { shouldDropRootLogWrite } from '../frameworks/shared/request-context';
+import { httpLogOptions } from '../shared/http-log-options';
 import { sanitizeLogValue } from '../shared/redaction';
 import { type BlypConfig, resolveConfig } from './config';
 import {
@@ -626,6 +627,7 @@ function createLoggerInstance(
   http: HTTPRegistry,
   otlp: OTLPRegistry,
   redact: ResolvedRedactionConfig,
+  pretty: boolean,
   bindings: Record<string, unknown> = {},
   source: InternalLoggerSource = 'root',
   lifecycle: { shutdown?: Promise<TelemetryFlushResult> } = {}
@@ -644,18 +646,37 @@ function createLoggerInstance(
       return;
     }
 
-    const record = buildRecord(level, message, args, bindings, redact);
-    const consoleMessage = record.message;
+    const request = httpLogOptions(args[0]);
+    const record = buildRecord(level, message, args, bindings, redact, !request?.minimal);
+    let consoleMessage = record.message;
     const payload: Record<string, unknown> = {
       caller: record.caller,
     };
-    const consoleData = getConsoleDataPayload(record.data);
-
-    if (!consoleData.hidden && consoleData.value !== undefined) {
-      payload.data = consoleData.value;
+    if (request) {
+      // Only project explicitly returned keys from the sanitized record.
+      if (request.consoleKeys.length && record.data && typeof record.data === 'object') {
+        const data = record.data as Record<string, unknown>;
+        const props = Object.fromEntries(request.consoleKeys
+          .filter(key => Object.hasOwn(data, key))
+          .map(key => [key, data[key]]));
+        if (pretty) {
+          consoleMessage += ` ${JSON.stringify(props, (_, value) => typeof value === 'bigint' ? String(value) : value)}`;
+        } else {
+          payload.data = props;
+        }
+      }
+    } else {
+      const consoleData = getConsoleDataPayload(record.data);
+      if (!consoleData.hidden && consoleData.value !== undefined) {
+        payload.data = consoleData.value;
+      }
     }
 
-    const consoleMethod = CONSOLE_LEVELS[level];
+    // Blyp's custom debug threshold is above info. Keep the request visible
+    // there without changing the record level in files or connectors.
+    const consoleMethod = request && level === 'info' && rawLogger.level === 'debug'
+      ? 'debug'
+      : CONSOLE_LEVELS[level];
     const boundLogger = rawLogger as Record<string, (payload: unknown, message: string) => void>;
     const logMethod =
       boundLogger[consoleMethod] ??
@@ -818,6 +839,7 @@ function createLoggerInstance(
         http,
         otlp,
         redact,
+        pretty,
         mergedBindings,
         source,
         lifecycle
@@ -849,6 +871,7 @@ function createLoggerInstance(
           http,
           otlp,
           redact,
+          pretty,
           nextBindings,
           nextSource,
           lifecycle
@@ -912,7 +935,8 @@ export function createBaseLogger(config?: Partial<BlypConfig>): BlypLogger {
     sentry,
     http,
     otlp,
-    resolvedConfig.redact
+    resolvedConfig.redact,
+    resolvedConfig.pretty
   );
 
   if (config === undefined) {

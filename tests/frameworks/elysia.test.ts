@@ -25,6 +25,103 @@ describe('Elysia Integration', () => {
     resetConfigCache();
   });
 
+  for (const [pretty, level] of [[true, 'info'], [false, 'info'], [false, 'debug']] as const) {
+    it(`shows only redacted customProps on request and error lines with files off (pretty=${pretty}, level=${level})`, async () => {
+      const script = `
+        import { createElysiaLogger } from './src/frameworks/elysia';
+        const app = createElysiaLogger({
+          pretty: ${pretty},
+          level: '${level}',
+          logDir: process.env.LOG_DIR,
+          file: { enabled: false },
+          customProps: ({ request }) => ({
+            requestId: request.headers.get('x-request-id'),
+            user: { password: 'hidden-value' },
+          }),
+        });
+        app.get('/ok', () => 'ok');
+        app.get('/bad', ({ set }) => { set.status = 500; return 'bad'; });
+        for (const name of ['ok', 'bad']) {
+          await app.handle(new Request('http://localhost/' + name, {
+            headers: { 'x-request-id': 'req-' + name, 'x-private': 'private-header' },
+          }));
+        }
+      `;
+      const proc = Bun.spawn([process.execPath, '-e', script], {
+        cwd: path.resolve(import.meta.dir, '../..'),
+        env: { ...process.env, LOG_DIR: tempDir },
+        stdout: 'pipe',
+        stderr: 'inherit',
+      });
+      const output = await new Response(proc.stdout).text();
+      expect(await proc.exited).toBe(0);
+      expect(output).not.toMatch(/hidden-value|private-header|headers|stack|HTTP 500/);
+      const lines = output.trim().split('\n');
+      expect(lines).toHaveLength(2);
+      for (const name of ['ok', 'bad']) {
+        const line = lines.find(value => value.includes('/' + name))!;
+        expect(line).toContain('req-' + name);
+        expect(line).toContain('[REDACTED]');
+        if (!pretty) {
+          expect(JSON.parse(line).data).toEqual({ requestId: 'req-' + name, user: { password: '[REDACTED]' } });
+        }
+      }
+      expect(fs.existsSync(path.join(tempDir, 'log.ndjson'))).toBe(false);
+    });
+  }
+
+  it('keeps minimal request logs redacted and limits console output to selected keys', async () => {
+    const chunks: string[] = [];
+    const write = process.stdout.write;
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      chunks.push(String(chunk));
+      return true;
+    }) as typeof process.stdout.write;
+    try {
+      const app = createElysiaLogger({
+        pretty: false,
+        logDir: tempDir,
+        requestDetails: 'minimal',
+        consoleCustomProps: ['requestId', 'password', 'headers'],
+        customProps: ({ blypTraceId }) => ({ requestId: blypTraceId, team: 'file-only', password: 'private' }),
+      });
+      app.get('/ok', ({ log }: { log: typeof rootLogger }) => {
+        log.info('manual');
+        return 'ok';
+      });
+      app.get('/bad', ({ set }: Pick<ElysiaContext, 'set'>) => {
+        set.status = 500;
+        return 'bad';
+      });
+      for (const route of ['/ok', '/bad']) {
+        await app.handle(new Request('http://localhost' + route, { headers: { 'x-other': 'unrelated' } }));
+      }
+      // Elysia runs its after-response hooks on the next turn.
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await app.decorator.log.flush();
+    } finally {
+      process.stdout.write = write;
+    }
+    const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
+    expect(records.find(row => row.message === 'manual')?.caller).toBeString();
+    const requests = records.filter(row => row.data);
+    expect(requests).toHaveLength(2);
+    for (const row of requests) {
+      expect(row.caller).toBeUndefined();
+      expect(row.data).toMatchObject({
+        method: 'GET', statusCode: expect.any(Number), responseTime: expect.any(Number),
+        team: 'file-only', requestId: row.traceId, password: '[REDACTED]',
+      });
+      expect(row.data).not.toHaveProperty('client');
+      expect(row.data).not.toHaveProperty('headers');
+    }
+    const lines = chunks.join('').trim().split('\n').map(line => JSON.parse(line)).filter(line => line.data);
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.data).toEqual({ requestId: expect.any(String), password: '[REDACTED]' });
+    }
+  });
+
   it('exposes a usable logger in route handlers and logs requests', async () => {
     const app = createElysiaLogger({
       logDir: tempDir,

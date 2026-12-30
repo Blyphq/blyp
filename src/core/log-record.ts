@@ -44,9 +44,10 @@ export function buildRecord(
   message: unknown,
   args: unknown[],
   bindings: Record<string, unknown>,
-  redaction: ResolvedRedactionConfig = resolveRedactionConfig()
+  redaction: ResolvedRedactionConfig = resolveRedactionConfig(),
+  captureCaller = true
 ): LogRecord {
-  const { file, line, function: functionName } = getCallerLocation();
+  const { file, line, function: functionName } = captureCaller ? getCallerLocation() : {};
   const serializedMessage = serializeMessage(message, redaction);
   const record: LogRecord = {
     timestamp: new Date().toISOString(),

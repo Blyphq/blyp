@@ -14,6 +14,7 @@ import {
   withWorkOsContextOverride,
 } from '../../workos/normalize';
 import { extractWorkOsSessionCookie } from '../../workos/cookie';
+import { HTTP_LOG_OPTIONS, httpLogOptions } from '../../shared/http-log-options';
 import { resolveConfig } from '../../core/config';
 import { getMethodColor, getResponseTimeColor, getStatusColor } from '../../core/colors';
 import { resolveStatusCode, shouldIgnorePath } from '../../core/helpers';
@@ -216,6 +217,10 @@ export function resolveServerLogger<Ctx>(
   config: ServerLoggerConfig<Ctx> = {},
   loggerOverride?: ReturnType<typeof createBaseLogger>
 ): ResolvedServerLogger<Ctx> {
+  const requestSampleRate = config.requestSampleRate ?? 1;
+  if (!Number.isFinite(requestSampleRate) || requestSampleRate < 0 || requestSampleRate > 1) {
+    throw new RangeError('requestSampleRate must be between 0 and 1');
+  }
   const resolvedConfig = resolveConfig({
     ...(config.level !== undefined ? { level: config.level } : {}),
     ...(config.pretty !== undefined ? { pretty: config.pretty } : {}),
@@ -283,6 +288,9 @@ export function resolveServerLogger<Ctx>(
     file,
     autoLogging,
     customProps,
+    consoleCustomProps: config.consoleCustomProps,
+    requestDetails: config.requestDetails,
+    requestSampleRate,
     logErrors,
     resolvedIncludePaths,
     resolvedIgnorePaths,
@@ -611,7 +619,18 @@ export function resolveAdditionalProps<Ctx>(
   config: ResolvedServerLogger<Ctx>,
   ctx: Ctx
 ): Record<string, unknown> {
-  return config.customProps ? config.customProps(ctx) : {};
+  const props = config.customProps?.(ctx) ?? {};
+  const selected = config.consoleCustomProps;
+  const keys = Object.keys(props);
+  const consoleKeys = selected ? keys.filter(key => selected.includes(key)) : keys;
+  return {
+    ...props,
+    [HTTP_LOG_OPTIONS]: {
+      minimal: config.requestDetails === 'minimal',
+      sampleRate: config.requestSampleRate ?? 1,
+      consoleKeys,
+    },
+  };
 }
 
 export function emitHttpRequestLog(
@@ -622,7 +641,9 @@ export function emitHttpRequestLog(
   statusCode: number,
   responseTime: number,
   additionalProps: Record<string, unknown> = {}
-): HttpRequestLog {
+): HttpRequestLog | undefined {
+  const rate = httpLogOptions(additionalProps)?.sampleRate ?? 1;
+  if (rate < 1 && statusCode >= 200 && statusCode < 300 && Math.random() >= rate) return;
   const requestLogData = buildRequestLogData(
     request,
     'http_request',
@@ -633,20 +654,10 @@ export function emitHttpRequestLog(
     getRedactionConfig(logger)
   );
 
-  if (level === 'info') {
-    logger.info(
-      buildInfoLogMessage(request.method, statusCode, path, responseTime),
-      requestLogData
-    );
-  } else {
-    logger.info(
-      buildVerboseLogMessage(request.method, statusCode, path, responseTime),
-      requestLogData
-    );
-    if (Object.keys(additionalProps).length > 0) {
-      logger.debug('Request context', additionalProps);
-    }
-  }
+  const message = level === 'info'
+    ? buildInfoLogMessage(request.method, statusCode, path, responseTime)
+    : buildVerboseLogMessage(request.method, statusCode, path, responseTime);
+  logger.info(message, requestLogData);
 
   return requestLogData;
 }

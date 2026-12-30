@@ -46,6 +46,12 @@ export interface ServerLoggerConfig<Ctx> {
   database?: DatabaseLoggerConfig;
   autoLogging?: boolean | { ignore?: (ctx: Ctx) => boolean };
   customProps?: (ctx: Ctx) => Record<string, unknown>;
+  /** Select top-level customProps keys for automatic HTTP console lines. Defaults to all. */
+  consoleCustomProps?: readonly string[];
+  /** Minimal keeps HTTP timing and custom props but skips client details and caller capture. */
+  requestDetails?: 'full' | 'minimal';
+  /** Probability of recording each automatic 2xx request, from 0 to 1. */
+  requestSampleRate?: number;
   logErrors?: boolean;
   includePaths?: string[];
   ignorePaths?: string[];
@@ -278,6 +284,9 @@ export interface ResolvedServerLogger<Ctx> {
   file?: LogFileConfig;
   autoLogging: ServerLoggerConfig<Ctx>['autoLogging'];
   customProps?: (ctx: Ctx) => Record<string, unknown>;
+  consoleCustomProps?: readonly string[];
+  requestDetails?: ServerLoggerConfig<Ctx>['requestDetails'];
+  requestSampleRate?: number;
   logErrors: boolean;
   resolvedIncludePaths?: string[];
   resolvedIgnorePaths?: string[];
