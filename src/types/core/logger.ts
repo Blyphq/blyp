@@ -38,6 +38,7 @@ export interface StructuredLogFactoryOptions {
 }
 
 export interface LoggerFactoryHandle {
+  beforeShutdown: (wait: () => Promise<void>) => void;
   bindings: Record<string, unknown>;
   betterstack: BetterStackSender;
   databuddy: DatabuddySender;

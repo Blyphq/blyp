@@ -95,7 +95,7 @@ export function createAstroLogger(
                 resolveAdditionalProps(shared, loggerContext)
               );
             }
-          } else if (!shouldSkipAutoLogging(shared, loggerContext, path)) {
+          } else if (!shouldSkipAutoLogging(shared, loggerContext, path, statusCode)) {
             emitHttpRequestLog(
               shared.logger,
               shared.level,

@@ -74,7 +74,7 @@ function buildFactory(shared: ReturnType<typeof resolveServerLogger<NitroLoggerC
           resolveAdditionalProps(shared, loggerContext)
         );
       }
-    } else if (!shouldSkipAutoLogging(shared, loggerContext, state.path)) {
+    } else if (!shouldSkipAutoLogging(shared, loggerContext, state.path, statusCode)) {
       emitHttpRequestLog(
         shared.logger,
         shared.level,

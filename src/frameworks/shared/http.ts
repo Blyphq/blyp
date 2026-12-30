@@ -217,13 +217,13 @@ export function buildRequestLogData(
   redaction: ResolvedRedactionConfig = resolveRedactionConfig()
 ): HttpRequestLog {
   return {
+    ...(httpLogOptions(extra)?.minimal ? {} : buildClientDetails(request, path, redaction)),
+    ...extra,
     type,
     method: request.method,
     url: path,
     statusCode,
     responseTime,
-    ...(httpLogOptions(extra)?.minimal ? {} : buildClientDetails(request, path, redaction)),
-    ...extra,
   };
 }
 

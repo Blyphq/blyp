@@ -1,5 +1,6 @@
 import { boundedFlush, type FlushOptions, type ConnectorFlushResult, type TelemetryFlushResult } from '../connectors/flush';
 import pino from 'pino';
+import { createConsoleOutput } from './console-output';
 import { loadOptionalModule } from './optional-module';
 import { loadPinoPretty } from './pino-pretty-loader';
 import { shouldDropRootLogWrite } from '../frameworks/shared/request-context';
@@ -372,10 +373,13 @@ function getConsoleDataPayload(data: unknown): { hidden: boolean; value?: unknow
   return { hidden: false, value: data };
 }
 
-function createPinoLogger(config: BlypConfig) {
+function createPinoLogger(config: BlypConfig, output: ReturnType<typeof createConsoleOutput>) {
   if (config.pretty) {
     const pinoPretty = loadPinoPretty();
-    const pretty = pinoPretty({
+    // Format synchronously so the final write is part of the same flush
+    // barrier as JSON, even when the transport is backpressured.
+    const pretty = pinoPretty.prettyFactory({
+      customLevels: { ...pino.levels.values, ...CUSTOM_LEVELS },
       colorize: true,
       translateTime: 'SYS:HH:MM:ss',
       ignore: 'pid,hostname,caller',
@@ -404,14 +408,19 @@ function createPinoLogger(config: BlypConfig) {
         level: config.level,
         customLevels: CUSTOM_LEVELS,
       },
-      pretty
+      {
+        write(line: string) {
+          const formatted = pretty(line);
+          if (formatted) output.write(formatted);
+        },
+      }
     );
   }
 
   return pino({
     level: config.level,
     customLevels: CUSTOM_LEVELS,
-  });
+  }, output);
 }
 
 function getLoggerFactory(logger: BlypLogger): LoggerFactoryHandle {
@@ -421,6 +430,10 @@ function getLoggerFactory(logger: BlypLogger): LoggerFactoryHandle {
   }
 
   return factory;
+}
+
+export function beforeLoggerShutdown(logger: BlypLogger, wait: () => Promise<void>): void {
+  getLoggerFactory(logger).beforeShutdown(wait);
 }
 
 export function getPostHogSender(logger: BlypLogger): PostHogSender {
@@ -632,7 +645,12 @@ function createLoggerInstance(
   pretty: boolean,
   bindings: Record<string, unknown>,
   source: InternalLoggerSource,
-  lifecycle: { consoleOnly: boolean; shutdown?: Promise<TelemetryFlushResult> }
+  lifecycle: {
+    consoleOnly: boolean;
+    output: ReturnType<typeof createConsoleOutput>;
+    beforeShutdown?: () => Promise<void>;
+    shutdown?: Promise<TelemetryFlushResult>;
+  }
 ): BlypLogger {
   const rawLogger = Object.keys(bindings).length > 0
     ? rootRawLogger.child(bindings)
@@ -743,6 +761,7 @@ function createLoggerInstance(
     const destinations: Record<string, ConnectorFlushResult> = {};
     const deliveryBarrier = Promise.resolve().then(() => connectorDelivery?.flush());
     const tasks = {
+      console: () => lifecycle.output.flush(),
       sink: () => sink.flush(),
       delivery: () => deliveryBarrier,
       betterstack: () => betterstack.flush(),
@@ -801,8 +820,11 @@ function createLoggerInstance(
     flush: options => flushAll(options),
     shutdown: (options = {}) => lifecycle.shutdown ??= (async () => {
       const start = Date.now();
-      const result = await flushAll(options);
-      const remaining = { timeoutMs: Math.max(0, (options.timeoutMs ?? 5000) - (Date.now() - start)) };
+      const budget = () => ({ timeoutMs: Math.max(0, (options.timeoutMs ?? 5000) - (Date.now() - start)) });
+      const requests = lifecycle.beforeShutdown && await boundedFlush(lifecycle.beforeShutdown, options);
+      const result = await flushAll(requests ? budget() : options);
+      if (requests) result.destinations.requests = requests;
+      const remaining = budget();
       const teardown = await boundedFlush(async () => {
         const closed = await Promise.allSettled([
           () => sink.shutdown(), () => connectorDelivery?.shutdown(), () => otlp.shutdown?.(),
@@ -854,6 +876,7 @@ function createLoggerInstance(
 
     [LOGGER_FACTORY]: {
       bindings,
+      beforeShutdown: wait => { lifecycle.beforeShutdown = wait; },
       betterstack,
       databuddy,
       posthog,
@@ -904,7 +927,8 @@ export function createBaseLogger(config?: Partial<BlypConfig>): BlypLogger {
   }
 
   const resolvedConfig = resolveConfig(config);
-  const rawLogger = createPinoLogger(resolvedConfig);
+  const output = createConsoleOutput();
+  const rawLogger = createPinoLogger(resolvedConfig, output);
   const sink = createPrimarySink(resolvedConfig);
   const betterstack = createBetterStackSenderForConfig(resolvedConfig);
   const databuddy = createDatabuddySenderForConfig(resolvedConfig);
@@ -946,6 +970,7 @@ export function createBaseLogger(config?: Partial<BlypConfig>): BlypLogger {
     {},
     'root',
     {
+      output,
       consoleOnly: (resolvedConfig.destination === 'none' ||
         (resolvedConfig.destination === 'file' && resolvedConfig.file?.enabled === false)) &&
         !betterstack.enabled && !databuddy.enabled && !posthog.enabled && !sentry.enabled &&

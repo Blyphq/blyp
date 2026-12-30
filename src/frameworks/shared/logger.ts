@@ -14,7 +14,8 @@ import {
   withWorkOsContextOverride,
 } from '../../workos/normalize';
 import { extractWorkOsSessionCookie } from '../../workos/cookie';
-import { HTTP_LOG_OPTIONS, httpLogOptions } from '../../shared/http-log-options';
+import { readCustomProps } from '../../shared/custom-props';
+import { HTTP_LOG_OPTIONS } from '../../shared/http-log-options';
 import { resolveConfig } from '../../core/config';
 import { getMethodColor, getResponseTimeColor, getStatusColor } from '../../core/colors';
 import { resolveStatusCode, shouldIgnorePath } from '../../core/helpers';
@@ -588,7 +589,8 @@ export function shouldSkipPath(
 export function shouldSkipAutoLogging<Ctx>(
   config: ResolvedServerLogger<Ctx>,
   ctx: Ctx,
-  path: string
+  path: string,
+  statusCode: number
 ): boolean {
   if (config.autoLogging === false) {
     return true;
@@ -601,7 +603,9 @@ export function shouldSkipAutoLogging<Ctx>(
     return true;
   }
 
-  return shouldSkipPath(path, config.resolvedIncludePaths, config.resolvedIgnorePaths);
+  if (shouldSkipPath(path, config.resolvedIncludePaths, config.resolvedIgnorePaths)) return true;
+  const rate = config.requestSampleRate ?? 1;
+  return rate < 1 && statusCode >= 200 && statusCode < 300 && (rate === 0 || Math.random() >= rate);
 }
 
 export function shouldSkipErrorLogging<Ctx>(
@@ -619,19 +623,17 @@ export function resolveAdditionalProps<Ctx>(
   config: ResolvedServerLogger<Ctx>,
   ctx: Ctx
 ): Record<string, unknown> {
-  const props = config.customProps?.(ctx) ?? {};
+  const props: Record<string | symbol, unknown> = readCustomProps(config.customProps, ctx);
   const selected = config.consoleCustomProps;
   const keys = Object.keys(props);
-  const consoleKeys = selected ? keys.filter(key => selected.includes(key)) : keys;
-  return {
-    ...props,
-    [HTTP_LOG_OPTIONS]: {
-      minimal: config.requestDetails === 'minimal',
-      sampleRate: config.requestSampleRate ?? 1,
-      consoleKeys,
-    },
-  };
+  const consoleKeys = selected || keys.some(key => httpFields.has(key))
+    ? keys.filter(key => !httpFields.has(key) && (!selected || selected.includes(key)))
+    : keys;
+  props[HTTP_LOG_OPTIONS] = { minimal: config.requestDetails === 'minimal', consoleKeys };
+  return props;
 }
+
+const httpFields = new Set(['type', 'method', 'url', 'statusCode', 'responseTime']);
 
 export function emitHttpRequestLog(
   logger: ResolvedServerLogger<unknown>['logger'],
@@ -641,9 +643,7 @@ export function emitHttpRequestLog(
   statusCode: number,
   responseTime: number,
   additionalProps: Record<string, unknown> = {}
-): HttpRequestLog | undefined {
-  const rate = httpLogOptions(additionalProps)?.sampleRate ?? 1;
-  if (rate < 1 && statusCode >= 200 && statusCode < 300 && Math.random() >= rate) return;
+): HttpRequestLog {
   const requestLogData = buildRequestLogData(
     request,
     'http_request',

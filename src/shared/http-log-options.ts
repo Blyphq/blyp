@@ -4,7 +4,6 @@ export const HTTP_LOG_OPTIONS = Symbol('blyp.http.options');
 
 export interface HttpLogOptions {
   minimal: boolean;
-  sampleRate: number;
   consoleKeys: string[];
 }
 

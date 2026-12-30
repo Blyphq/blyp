@@ -151,7 +151,7 @@ export function createHyperLogger(config: HyperLoggerConfig = {}): HyperLoggerPl
                 emitHttpErrorLog(shared.logger, shared.level, req, path, res.status, duration,
                   toErrorLike(error, res.status), resolveAdditionalProps(shared, context), { error });
               }
-            } else if (!shouldSkipAutoLogging(shared, context, path)) {
+            } else if (!shouldSkipAutoLogging(shared, context, path, res.status)) {
               emitHttpRequestLog(shared.logger, shared.level, req, path, res.status, duration,
                 resolveAdditionalProps(shared, context));
             }

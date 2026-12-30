@@ -152,7 +152,8 @@ describe('Elysia Integration', () => {
       const paths = Array.from({ length: 16 }, (_, i) => '/auth/' + i);
       const write = process.stdout.write;
       log.info('startup');
-      process.stdout.write = ((chunk: string | Uint8Array) => {
+      process.stdout.write = ((chunk: string | Uint8Array, done?: () => void) => {
+        if (typeof done === 'function') done();
         requests.push(JSON.parse(String(chunk)));
         return true;
       }) as typeof process.stdout.write;
@@ -229,7 +230,8 @@ describe('Elysia Integration', () => {
         .get('/ok', () => 'ok')
         .get('/thrown', () => { throw new Error('failed'); });
       const write = process.stdout.write;
-      process.stdout.write = ((chunk: string | Uint8Array) => {
+      process.stdout.write = ((chunk: string | Uint8Array, done?: () => void) => {
+        if (typeof done === 'function') done();
         seen.push(JSON.parse(String(chunk)).msg);
         return true;
       }) as typeof process.stdout.write;
@@ -305,7 +307,8 @@ describe('Elysia Integration', () => {
       for (const keys of [[], ['token'], ['requestId', 'nested', 'token']]) {
         const chunks: string[] = [];
         const write = process.stdout.write;
-        process.stdout.write = ((chunk: string | Uint8Array) => {
+        process.stdout.write = ((chunk: string | Uint8Array, done?: () => void) => {
+          if (typeof done === 'function') done();
           chunks.push(String(chunk));
           return true;
         }) as typeof process.stdout.write;
@@ -337,7 +340,8 @@ describe('Elysia Integration', () => {
   it('keeps minimal request logs redacted and limits console output to selected keys', async () => {
     const chunks: string[] = [];
     const write = process.stdout.write;
-    process.stdout.write = ((chunk: string | Uint8Array) => {
+    process.stdout.write = ((chunk: string | Uint8Array, done?: () => void) => {
+      if (typeof done === 'function') done();
       chunks.push(String(chunk));
       return true;
     }) as typeof process.stdout.write;

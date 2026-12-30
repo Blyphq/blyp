@@ -1,4 +1,5 @@
 import { Elysia } from 'elysia';
+import { beforeLoggerShutdown } from '../../core/logger';
 import type {
   ClientLogIngestionConfig,
   ElysiaContext,
@@ -36,11 +37,35 @@ export function createElysiaLogger(
   const shared = resolveServerLogger(config);
 
   type LogContext = ElysiaContext & { blypStructuredLogEmitted?: boolean };
-  type RequestState = { route?: string; status?: number; earlyContext?: LogContext };
+  type RequestState = {
+    route?: string;
+    status?: number;
+    earlyContext?: LogContext;
+    logging?: 'started' | 'scheduled' | 'finished';
+  };
   const requests = new WeakMap<Request, RequestState>();
   const autoFlush = shouldAutoFlushServerLogger(shared);
 
-  async function logResponse(ctx: LogContext, finalStatus?: number) {
+  // Elysia returns the response before its deferred afterResponse hooks.
+  // Count compiled handlers at completion. Dynamic handlers skip wrap, so
+  // track them from onRequest instead. Child loggers share this barrier.
+  let scheduled = 0;
+  let drained: (() => void) | undefined;
+  beforeLoggerShutdown(shared.logger, async () => {
+    if (scheduled) await new Promise<void>(resolve => { drained = resolve; });
+  });
+
+  async function logResponse(ctx: LogContext, state?: RequestState) {
+    try {
+      emitResponse(ctx, state?.status);
+      if (autoFlush) await flushServerLoggerSafely(shared);
+    } finally {
+      if (state?.logging === 'scheduled' && --scheduled === 0) drained?.();
+      if (state) state.logging = 'finished';
+    }
+  }
+
+  function emitResponse(ctx: LogContext, finalStatus?: number) {
     const path = ctx.path || extractPathname(ctx.request.url);
     const response = ctx.responseValue ?? ctx.response;
     const statusCode = finalStatus ?? (response instanceof Response
@@ -51,10 +76,9 @@ export function createElysiaLogger(
     const error = typeof ctx.error === 'function' ? undefined : ctx.error;
     if (
       ctx.blypStructuredLogEmitted ||
-      (!(isError && error) && shouldSkipAutoLogging(shared, ctx, path)) ||
+      (!(isError && error) && shouldSkipAutoLogging(shared, ctx, path, statusCode)) ||
       (isError && shouldSkipErrorLogging(shared, path))
     ) {
-      if (autoFlush) await flushServerLoggerSafely(shared);
       return;
     }
 
@@ -69,7 +93,6 @@ export function createElysiaLogger(
     } else {
       emitHttpRequestLog(shared.logger, shared.level, request, path, statusCode, responseTime, props);
     }
-    if (autoFlush) await flushServerLoggerSafely(shared);
   }
 
   function prepareRoute(requestContext: LogContext) {
@@ -109,11 +132,15 @@ export function createElysiaLogger(
         // set.status can still be 200 for a refused sign-in. Application error
         // handlers may also replace the response without updating the context.
         if (response instanceof Response) state.status = response.status;
+        if (state.logging === 'started') {
+          state.logging = 'scheduled';
+          scheduled++;
+        }
         const early = state.earlyContext;
         if (early) {
           // An onRequest rejection skips derive and may skip afterResponse.
           setImmediate(() => {
-            void logResponse(early, state.status).catch(() => {
+            void logResponse(early, state).catch(() => {
               console.warn('[Blyp] Failed to log an early Elysia response.');
             });
           });
@@ -131,8 +158,14 @@ export function createElysiaLogger(
     .onRequest((ctx) => {
       const requestContext = ctx as unknown as LogContext;
       const state = requests.get(requestContext.request);
-      if (state) state.earlyContext = requestContext;
-      else enterRequestContext();
+      if (state) {
+        state.logging = 'started';
+        state.earlyContext = requestContext;
+      } else {
+        enterRequestContext();
+        requests.set(requestContext.request, { logging: 'scheduled' });
+        scheduled++;
+      }
       // Bun lazily exposes incoming headers. Materialize them before it
       // releases the HTTP request, while leaving customProps deferred.
       if (shared.customProps || shared.requestDetails !== 'minimal') void requestContext.request.headers;
@@ -162,7 +195,7 @@ export function createElysiaLogger(
       const requestContext = ctx as unknown as LogContext;
       const state = requests.get(requestContext.request);
       if (state?.earlyContext) return;
-      await logResponse(requestContext, state?.status);
+      await logResponse(requestContext, state);
     });
 
   if (shared.resolvedClientLogging) {

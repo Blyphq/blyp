@@ -143,7 +143,7 @@ export function createFastifyLogger(
         return;
       }
 
-      if (!shouldSkipAutoLogging(shared, context, path)) {
+      if (!shouldSkipAutoLogging(shared, context, path, reply.statusCode)) {
         emitHttpRequestLog(
           shared.logger,
           shared.level,

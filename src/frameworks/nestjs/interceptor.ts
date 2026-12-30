@@ -74,7 +74,6 @@ export class BlypNestInterceptor implements NestInterceptor {
             performance.now() - (getNestRequestStartTime(request) ?? performance.now())
           );
           const requestLike = buildNestRequestLike(request);
-          const additionalProps = resolveAdditionalProps(this.state, loggerContext);
 
           if (getNestStructuredLogEmitted(request)) {
             return;
@@ -90,13 +89,13 @@ export class BlypNestInterceptor implements NestInterceptor {
                 statusCode,
                 responseTime,
                 toErrorLike(undefined, statusCode),
-                additionalProps
+                resolveAdditionalProps(this.state, loggerContext)
               );
             }
             return;
           }
 
-          if (!shouldSkipAutoLogging(this.state, loggerContext, path)) {
+          if (!shouldSkipAutoLogging(this.state, loggerContext, path, statusCode)) {
             emitHttpRequestLog(
               this.state.logger,
               this.state.level,
@@ -104,7 +103,7 @@ export class BlypNestInterceptor implements NestInterceptor {
               path,
               statusCode,
               responseTime,
-              additionalProps
+              resolveAdditionalProps(this.state, loggerContext)
             );
           }
         },

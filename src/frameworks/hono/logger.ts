@@ -94,7 +94,7 @@ export function createHonoLogger(config: HonoLoggerConfig = {}): MiddlewareHandl
               emitHttpErrorLog(shared.logger, shared.level, request, path, statusCode, responseTime,
                 toErrorLike(thrownError, statusCode), resolveAdditionalProps(shared, context), { error: thrownError });
             }
-          } else if (!shouldSkipAutoLogging(shared, context, path)) {
+          } else if (!shouldSkipAutoLogging(shared, context, path, statusCode)) {
             emitHttpRequestLog(shared.logger, shared.level, request, path, statusCode, responseTime, resolveAdditionalProps(shared, context));
           }
         }
