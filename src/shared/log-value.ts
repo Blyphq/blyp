@@ -51,10 +51,18 @@ export function normalizeLogValue(
     }
 
     seen.add(value);
-    // Define __proto__ as an ordinary data key instead of invoking its setter.
-    const normalized = Object.fromEntries(Object.entries(value).map(([key, entry]) =>
-      [key, normalizeLogValue(entry, seen)]));
-
+    const normalized: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      const item = normalizeLogValue(entry, seen);
+      // Inherited keys such as __proto__ must never invoke a setter.
+      if (key in normalized) {
+        Object.defineProperty(normalized, key, {
+          value: item, enumerable: true, writable: true, configurable: true,
+        });
+      } else {
+        normalized[key] = item;
+      }
+    }
     seen.delete(value);
     return normalized;
   }

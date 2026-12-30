@@ -218,13 +218,17 @@ describe('Elysia Integration', () => {
     }
   });
 
-  for (const [pretty, level] of [[true, 'info'], [false, 'info'], [false, 'debug']] as const) {
-    it(`shows only redacted customProps on request and error lines with files off (pretty=${pretty}, level=${level})`, async () => {
+  for (const [pretty, level, details] of [
+    [true, 'info', 'full'], [false, 'info', 'full'], [false, 'debug', 'full'],
+    [true, 'info', 'minimal'], [false, 'info', 'minimal'], [false, 'debug', 'minimal'],
+  ] as const) {
+    it(`shows redacted request and error props with files off (pretty=${pretty}, level=${level}, details=${details})`, async () => {
       const script = `
         import { createElysiaLogger } from './src/frameworks/elysia';
         const app = createElysiaLogger({
           pretty: ${pretty},
           level: '${level}',
+          requestDetails: '${details}',
           logDir: process.env.LOG_DIR,
           file: { enabled: false },
           customProps: ({ request }) => ({
