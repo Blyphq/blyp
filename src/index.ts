@@ -755,3 +755,5 @@ export type { NewRelicRegion, NewRelicAttributes, NewRelicLogOptions, NewRelicTe
 export { newRelicConfigFromEnv } from './connectors/newrelic/config';
 
 export type { S3StorageConfig, S3DeliveryConfig, S3Credentials, StudioS3Config, ResolvedS3StorageConfig } from './types/s3';
+
+export { forwardWorkerLogs } from './core/worker-output';
