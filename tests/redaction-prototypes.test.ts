@@ -2,7 +2,18 @@ import { describe, expect, it } from 'bun:test';
 import { normalizeLogValue } from '../src/shared/log-value';
 import { resolveRedactionConfig, sanitizeLogValue } from '../src/shared/redaction';
 
-describe('redaction of prototype-like data keys', () => {
+describe('redaction of normalized log data', () => {
+  it('redacts nested values without mutating application data', () => {
+    const item = Object.freeze({ password: 'original', detail: 'file-only', count: 1 });
+    const input = Object.freeze({ rows: Object.freeze([item]), copy: item });
+    const config = resolveRedactionConfig({ paths: ['rows.*.detail'] });
+    expect(sanitizeLogValue(input, config)).toEqual({
+      rows: [{ password: '[REDACTED]', detail: '[REDACTED]', count: 1 }],
+      copy: { password: '[REDACTED]', detail: 'file-only', count: 1 },
+    });
+    expect(input.rows[0]).toEqual({ password: 'original', detail: 'file-only', count: 1 });
+  });
+
   it('preserves ordinary object prototypes while normalizing a literal __proto__ field', () => {
     const input = JSON.parse('{"__proto__":{"password":"PRIVATE"},"value":"ok"}');
     const normalized = normalizeLogValue(input) as Record<string, unknown>;

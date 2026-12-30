@@ -241,37 +241,28 @@ function sanitizeNormalizedValue(
     return value;
   }
 
+  // normalizeLogValue already made an isolated copy of all containers.
+  // Reuse it and skip allocating paths when no path rules were supplied.
+  const trackPath = config.paths.length > 0;
   if (Array.isArray(value)) {
     return value.map((entry, index) => {
-      return sanitizeNormalizedValue(entry, config, keySet, {
-        path: [...context.path, String(index)],
-        skipPatternScanning: context.skipPatternScanning,
-      });
+      const child = trackPath ? { ...context, path: [...context.path, String(index)] } : context;
+      return sanitizeNormalizedValue(entry, config, keySet, child);
     });
   }
+  if (!isPlainObject(value)) return value;
 
-  if (!isPlainObject(value)) {
-    return value;
-  }
-
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
-    const nextPath = [...context.path, key];
-    if (keySet.has(key.toLowerCase()) || matchesConfiguredPath(nextPath, config)) {
-      if (
-        entry === null ||
-        entry === undefined ||
-        typeof entry === 'string' ||
-        typeof entry === 'number' ||
-        typeof entry === 'boolean'
-      ) {
-        return [key, REDACTED_VALUE];
-      }
+  for (const key of Object.keys(value)) {
+    const entry = value[key];
+    const child = trackPath ? { ...context, path: [...context.path, key] } : context;
+    const sensitive = keySet.has(key.toLowerCase()) || (trackPath && matchesConfiguredPath(child.path, config));
+    if (sensitive && (entry == null || typeof entry !== 'object')) {
+      value[key] = REDACTED_VALUE;
+    } else {
+      value[key] = sanitizeNormalizedValue(entry, config, keySet, child);
     }
-    return [key, sanitizeNormalizedValue(entry, config, keySet, {
-      path: nextPath,
-      skipPatternScanning: context.skipPatternScanning,
-    })];
-  }));
+  }
+  return value;
 }
 
 export function resolveRedactionConfig(
