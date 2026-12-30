@@ -116,15 +116,30 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function getKeySet(config: ResolvedRedactionConfig): Set<string> {
-  return new Set(config.keys.map((key) => key.toLowerCase()));
+// Resolved configs are reused across records, but their key arrays are mutable.
+// Check a snapshot before reusing either lookup, including in-place edits.
+interface RedactionLookups {
+  snapshot: string[];
+  keys: Set<string>;
+  headers: Set<string>;
 }
 
-function getSensitiveHeaderSet(config: ResolvedRedactionConfig): Set<string> {
-  return new Set([
-    ...DEFAULT_SENSITIVE_HEADERS,
-    ...config.keys.map((key) => key.toLowerCase()),
-  ]);
+const redactionLookups = new WeakMap<string[], RedactionLookups>();
+
+function getLookups({ keys }: ResolvedRedactionConfig): RedactionLookups {
+  const existing = redactionLookups.get(keys);
+  if (existing && existing.snapshot.length === keys.length &&
+      existing.snapshot.every((key, i) => key === keys[i])) {
+    return existing;
+  }
+  const normalized = new Set(keys.map(key => key.toLowerCase()));
+  const lookups = {
+    snapshot: Array.from(keys),
+    keys: normalized,
+    headers: new Set([...DEFAULT_SENSITIVE_HEADERS, ...normalized]),
+  };
+  redactionLookups.set(keys, lookups);
+  return lookups;
 }
 
 function splitPath(path: string): string[] {
@@ -296,7 +311,7 @@ export function sanitizeLogValue(
   context: SanitizerContext = { path: [] }
 ): unknown {
   const normalized = normalizeLogValue(value);
-  return sanitizeNormalizedValue(normalized, config, getKeySet(config), context);
+  return sanitizeNormalizedValue(normalized, config, getLookups(config).keys, context);
 }
 
 export function sanitizeLogMessage(message: unknown, config: ResolvedRedactionConfig): string {
@@ -347,7 +362,7 @@ export function sanitizeHeaders(
   config: ResolvedRedactionConfig
 ): HeaderRecord {
   const record = toHeaderRecord(headers as RequestLike['headers']);
-  const sensitiveHeaders = getSensitiveHeaderSet(config);
+  const sensitiveHeaders = getLookups(config).headers;
   const sanitized: HeaderRecord = {};
 
   for (const [key, value] of Object.entries(record)) {
