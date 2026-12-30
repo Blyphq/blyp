@@ -14,6 +14,7 @@ import {
   normalizeHTTPRecord,
 } from '../src/connectors/http';
 import { resolveServerLogger, handleClientLogIngestion } from '../src/frameworks/shared';
+import { createElysiaLogger } from '../src/frameworks/elysia';
 import { createStandaloneLogger } from '../src/frameworks/standalone';
 import { createClientPayload } from './helpers/client-payload';
 import { makeTempDir, readJsonLines, waitForFileFlush } from './helpers/fs';
@@ -42,6 +43,30 @@ describe('HTTP Connector', () => {
     }
     resetConfigCache();
     resetHTTPTestHooks();
+  });
+
+  it('still forwards complete minimal access records when files are disabled', async () => {
+    const sent: HTTPNormalizedRecord[] = [];
+    setHTTPTestHooks({ createTransport: () => ({ emit(record) {
+      sent.push(record);
+      return { ok: true };
+    } }) });
+    const app = createElysiaLogger({
+      pretty: false, logDir: tempDir, requestDetails: 'minimal', file: { enabled: false },
+      consoleCustomProps: ['requestId'],
+      customProps: () => ({ requestId: 'id', team: 'ops', password: 'private' }),
+      connectors: { http: [{ name: 'logs', enabled: true, endpoint: 'https://logs.example.test/ingest' }] },
+    });
+    app.get('/ok', () => 'ok');
+    const res = await app.handle(new Request('http://localhost/ok'));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await app.decorator.log.shutdown();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.payload).toMatchObject({
+      timestamp: expect.any(String), traceId: res.headers.get('x-blyp-trace-id'),
+      data: { type: 'http_request', statusCode: 200, url: '/ok', method: 'GET',
+        requestId: 'id', team: 'ops', password: '[REDACTED]' },
+    });
   });
 
   it('loads HTTP connector config from blyp.config.ts', () => {

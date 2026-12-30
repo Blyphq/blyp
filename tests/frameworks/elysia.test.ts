@@ -223,6 +223,42 @@ describe('Elysia Integration', () => {
     });
   }
 
+  it('matches console output with and without a file for minimal requests', async () => {
+    const privateData = Object.freeze({ note: 'private', password: 'private' });
+    const props = { requestId: 'id-123', nested: privateData, omitted: 'private', token: 'private' };
+    for (const enabled of [true, false]) {
+      for (const keys of [[], ['token'], ['requestId', 'nested', 'token']]) {
+        const chunks: string[] = [];
+        const write = process.stdout.write;
+        process.stdout.write = ((chunk: string | Uint8Array) => {
+          chunks.push(String(chunk));
+          return true;
+        }) as typeof process.stdout.write;
+        try {
+          const app = createElysiaLogger({
+            pretty: false, logDir: tempDir, file: { enabled }, requestDetails: 'minimal',
+            consoleCustomProps: keys, customProps: () => props,
+            redact: { paths: ['nested.note'], patterns: [/123/] },
+          });
+          app.get('/123', () => 'ok');
+          await app.handle(new Request('http://localhost/123'));
+          await new Promise<void>(resolve => setImmediate(resolve));
+          await app.decorator.log.shutdown();
+        } finally {
+          process.stdout.write = write;
+        }
+        const line = JSON.parse(chunks.join(''));
+        expect(line.msg).toContain('200 /[REDACTED:pattern]');
+        expect(line.data).toEqual(keys.length === 0 ? undefined : keys.length === 1
+          ? { token: '[REDACTED]' }
+          : { requestId: 'id-[REDACTED:pattern]', token: '[REDACTED]',
+            nested: { note: '[REDACTED]', password: '[REDACTED]' } });
+        expect(chunks.join('')).not.toContain('private');
+      }
+    }
+    expect(privateData.note).toBe('private');
+  });
+
   it('keeps minimal request logs redacted and limits console output to selected keys', async () => {
     const chunks: string[] = [];
     const write = process.stdout.write;

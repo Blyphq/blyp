@@ -9,6 +9,8 @@ import { type BlypConfig, resolveConfig } from './config';
 import {
   buildRecord,
   buildStructuredRecord,
+  serializeMessage,
+  stripAnsi,
   resolveStructuredWriteLevel,
 } from './log-record';
 import type { LogRecord } from './file-logger';
@@ -628,9 +630,9 @@ function createLoggerInstance(
   otlp: OTLPRegistry,
   redact: ResolvedRedactionConfig,
   pretty: boolean,
-  bindings: Record<string, unknown> = {},
-  source: InternalLoggerSource = 'root',
-  lifecycle: { shutdown?: Promise<TelemetryFlushResult> } = {}
+  bindings: Record<string, unknown>,
+  source: InternalLoggerSource,
+  lifecycle: { consoleOnly: boolean; shutdown?: Promise<TelemetryFlushResult> }
 ): BlypLogger {
   const rawLogger = Object.keys(bindings).length > 0
     ? rootRawLogger.child(bindings)
@@ -647,18 +649,21 @@ function createLoggerInstance(
     }
 
     const request = httpLogOptions(args[0]);
-    const record = buildRecord(level, message, args, bindings, redact, !request?.minimal);
-    let consoleMessage = record.message;
-    const payload: Record<string, unknown> = {
-      caller: record.caller,
-    };
+    // Minimal access lines need no timestamp, caller, auth or span snapshot when
+    // there is no record consumer. Error and manual logs keep the normal path.
+    const consoleOnly = lifecycle.consoleOnly && request?.minimal && level === 'info' && args.length === 1;
+    const record = consoleOnly ? undefined : buildRecord(level, message, args, bindings, redact, !request?.minimal);
+    let consoleMessage = record ? record.message : stripAnsi(serializeMessage(message, redact));
+    const payload: Record<string, unknown> = { caller: record?.caller };
     if (request) {
-      // Only project explicitly returned keys from the sanitized record.
-      if (request.consoleKeys.length && record.data && typeof record.data === 'object') {
-        const data = record.data as Record<string, unknown>;
-        const props = Object.fromEntries(request.consoleKeys
-          .filter(key => Object.hasOwn(data, key))
-          .map(key => [key, data[key]]));
+      const data = (record ? record.data : args[0]) as Record<string, unknown>;
+      if (request.consoleKeys.length && data && typeof data === 'object') {
+        const keys = request.consoleKeys;
+        const selected = keys.length === 1 && Object.hasOwn(data, keys[0]!)
+          ? { [keys[0]!]: data[keys[0]!] }
+          : Object.fromEntries(keys.filter(key => Object.hasOwn(data, key)).map(key => [key, data[key]]));
+        // Preserve top-level keys for path redaction. Persisted records are already sanitized.
+        const props = record ? selected : sanitizeLogValue(selected, redact);
         if (pretty) {
           consoleMessage += ` ${JSON.stringify(props, (_, value) => typeof value === 'bigint' ? String(value) : value)}`;
         } else {
@@ -666,7 +671,7 @@ function createLoggerInstance(
         }
       }
     } else {
-      const consoleData = getConsoleDataPayload(record.data);
+      const consoleData = getConsoleDataPayload(record?.data);
       if (!consoleData.hidden && consoleData.value !== undefined) {
         payload.data = consoleData.value;
       }
@@ -688,6 +693,7 @@ function createLoggerInstance(
       payload,
       consoleMessage
     );
+    if (!record) return;
     sink.write(record);
     maybeSendToBetterStack(betterstack, record);
     maybeSendToDatabuddy(databuddy, record);
@@ -936,7 +942,16 @@ export function createBaseLogger(config?: Partial<BlypConfig>): BlypLogger {
     http,
     otlp,
     resolvedConfig.redact,
-    resolvedConfig.pretty
+    resolvedConfig.pretty,
+    {},
+    'root',
+    {
+      consoleOnly: (resolvedConfig.destination === 'none' ||
+        (resolvedConfig.destination === 'file' && resolvedConfig.file?.enabled === false)) &&
+        !betterstack.enabled && !databuddy.enabled && !posthog.enabled && !sentry.enabled &&
+        !resolvedConfig.connectors.http?.some(target => target.enabled) &&
+        !resolvedConfig.connectors.otlp?.some(target => target.enabled),
+    }
   );
 
   if (config === undefined) {
