@@ -1551,7 +1551,7 @@ const app = new Elysia()
 
 Register Blyp before authentication hooks and routes. Blyp reads the returned HTTP response, so a sign-in handler that returns `new Response('Slow down', { status: 429 })` logs a 429 even when `set.status` is still 200. A JSON body such as `{ status: 429 }` alone does not set the HTTP status. You can leave response handling to your application.
 
-By default, automatic request and error lines show all fields returned by `customProps`, even with `file: { enabled: false }`. Pretty output appends the redacted fields on the same line. With `pretty: false`, Pino puts them under `data`. For automatic HTTP lines, `consoleCustomProps` selects top-level keys. Use `[]` to hide them all. The selection leaves files, connector records and explicit structured logs unchanged.
+By default, automatic request and error lines show custom fields returned by `customProps`, even with `file: { enabled: false }`. Pretty output appends the redacted fields on the same line. With `pretty: false`, Pino puts them under `data`. For automatic HTTP lines, `consoleCustomProps` selects top-level keys. Use `[]` to hide them all. The selection leaves files, connector records and explicit structured logs unchanged.
 
 #### Share a request ID with an existing Pino logger
 
@@ -2312,6 +2312,8 @@ interface RemoteDeliveryConfig {
 
 ## HTTP request logging
 
+Keep `customProps` synchronous. If the callback throws, Blyp warns once and writes the basic request record without the callback fields. Blyp reserves `type`, `method`, `url`, `statusCode` and `responseTime` on automatic HTTP records. Use distinct names for application fields. Server adapters apply `requestSampleRate` before invoking `customProps` for automatic access lines, so sampled-out successes skip the callback.
+
 All server integrations automatically log HTTP requests with:
 - Colored HTTP methods (GET, POST, PUT, PATCH, DELETE)
 - Status codes with appropriate colors
@@ -2374,9 +2376,11 @@ Logs are automatically written to `logs/`:
 
 Client-ingested events are written into the same `log.ndjson` stream, with the original client payload stored under `data`.
 
-Blyp queues writes in memory and appends batches asynchronously. It checks the active file size before appending and streams gzip compression after rotation. Workers on the same machine can share a local log directory when they use the same rotation settings and this version of the writer. They coordinate appends and rotation with a temporary lock directory per stream. Each worker preserves the order of its own records.
+Blyp queues writes in memory and appends batches asynchronously. It checks the active file size before appending and streams gzip compression after rotation. Workers on the same machine can share a local log directory when they use the same rotation settings and this version of the writer. They coordinate appends and rotation with a temporary lock directory per stream. Each worker preserves the order of its own records. Archive retention follows the rotation timestamp and sequence number in the filename, even if an older gzip finishes later.
 
-Call `await logger.flush()` before reading files and `await logger.shutdown()` in each worker before a forced exit. Check the returned status for failures or timeouts. An abrupt exit can lose queued records. With Elysia, keep the plugin instance returned by `createLogger()` and use `await plugin.decorator.log.shutdown()` during graceful shutdown.
+Call `await logger.flush()` before reading files. During graceful shutdown, stop accepting requests, let handlers finish, then await `logger.shutdown()` in each worker. Elysia users should keep the plugin instance and await `plugin.decorator.log.shutdown()` to include deferred request logs. Check the returned status before exiting. A timeout or abrupt exit can lose queued records.
+
+Both methods wait for Blyp's JSON and pretty console writes. The `console` result covers the local stream write callbacks. A downstream log collector may still be processing those bytes. The default timeout is five seconds. Pass `{ timeoutMs: 15000 }` for a longer shutdown window.
 
 If a worker dies during rotation, the next writer can reclaim its abandoned lock after 30 seconds. An interrupted compression can leave a `.ndjson.pending` file containing the original NDJSON and a partial `.gz.tmp` file. Check for a completed `.gz` archive before recovering the original file.
 
@@ -2404,6 +2408,22 @@ const logger = createStandaloneLogger({
   }
 });
 ```
+
+### Multiple workers writing to stdout
+
+If your process manager already collects a separate pipe per worker, keep that setup. Multiple processes inheriting one stdout pipe can interleave bytes and corrupt JSON. When you manage the workers yourself, pipe each worker's stdout separately and call `forwardWorkerLogs` in one parent. It forwards complete newline-terminated records and waits for the destination between chunks. An incomplete final line rejects the promise.
+
+```typescript
+import { spawn } from 'node:child_process';
+import { forwardWorkerLogs } from '@blyp/core/standalone';
+
+const workers = Array.from({ length: 5 }, () => spawn(process.execPath, ['server.js'], {
+  stdio: ['ignore', 'pipe', 'inherit'],
+}));
+await Promise.all(workers.map(worker => forwardWorkerLogs(worker.stdout)));
+```
+
+Use `pretty: false` for one JSON record per line. The default destination is the parent's stdout. A Bun subprocess with `stdout: 'pipe'` can also pass its stdout stream directly. Give each process its own port or use your runtime's existing worker supervisor for request routing.
 
 ### File writer options
 
