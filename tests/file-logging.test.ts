@@ -1,5 +1,5 @@
 import fs from 'fs';
-import { gunzipSync } from 'node:zlib';
+import { gzipSync, gunzipSync } from 'node:zlib';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createStructuredLog } from '../src';
@@ -115,6 +115,44 @@ describe('Structured File Logging', () => {
       await first.flush();
     }
     expect(flushed).toBe(true);
+  });
+
+  it('retains the newest rotation when another writer finishes an older gzip last', async () => {
+    const config = resolveConfig({
+      logDir: tempDir,
+      file: { rotation: { maxSizeBytes: 120, maxArchives: 1 } },
+    });
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const first = new RotatingFileLogger(config, {
+      gzip: async (file, output) => {
+        started.resolve();
+        await resume.promise;
+        fs.writeFileSync(output, gzipSync(fs.readFileSync(file)));
+      },
+    });
+    const second = new RotatingFileLogger(config);
+    const record = (message: string) => ({
+      timestamp: new Date().toISOString(),
+      level: 'info',
+      message,
+    });
+    first.write(record('one'));
+    first.write(record('two'));
+    await started.promise;
+    try {
+      second.write(record('three'));
+      await second.shutdown();
+    } finally {
+      resume.resolve();
+      await first.shutdown();
+    }
+    const folder = path.join(tempDir, 'archive');
+    const names = fs.readdirSync(folder);
+    expect(names).toHaveLength(1);
+    expect(
+      JSON.parse(gunzipSync(fs.readFileSync(path.join(folder, names[0]!))).toString()).message,
+    ).toBe('two');
   });
 
   it('keeps every record when five Bun processes rotate the same file', async () => {

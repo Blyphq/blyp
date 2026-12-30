@@ -89,13 +89,15 @@ function formatArchiveTimestamp(timestamp: Date): string {
 
 async function nextArchivePath(dir: string, prefix: string): Promise<string> {
   const base = `${prefix}.${formatArchiveTimestamp(new Date())}`;
-  const names = new Set(await fs.readdir(dir));
-  for (let i = 0; ; i++) {
-    const name = `${base}${i ? '-' + i : ''}.ndjson`;
-    if (['', '.gz', '.pending', '.gz.tmp'].every(ext => !names.has(name + ext))) {
-      return path.join(dir, name);
-    }
+  // Names are reserved under the stream lock. Never reuse a pruned suffix
+  // while rotations in the same second are still present or compressing.
+  let next = 0;
+  for (const name of await fs.readdir(dir)) {
+    if (!name.startsWith(base)) continue;
+    const match = /^(?:-(\d+))?\.ndjson(?:\.gz(?:\.tmp)?|\.pending)?$/.exec(name.slice(base.length));
+    if (match) next = Math.max(next, Number(match[1] ?? 0) + 1);
   }
+  return path.join(dir, base + (next ? '-' + next : '') + '.ndjson');
 }
 
 async function pruneArchives(dir: string, prefix: string, maxArchives: number): Promise<void> {
@@ -106,13 +108,12 @@ async function pruneArchives(dir: string, prefix: string, maxArchives: number): 
   );
   if (names.length <= maxArchives) return;
 
-  const archives = await Promise.all(names.map(async name => {
-    const file = path.join(dir, name);
-    return { file, time: (await fs.stat(file)).mtimeMs };
-  }));
-  archives.sort((a, b) => a.time - b.time || a.file.localeCompare(b.file, 'en', { numeric: true }));
-  for (const { file } of archives.slice(0, archives.length - maxArchives)) {
-    await fs.unlink(file);
+  // gzip completion can be out of order. Compare UTC rotation times and
+  // numeric suffixes, ignoring the compression extension.
+  const stem = (name: string) => name.slice(prefix.length + 1, name.indexOf('.ndjson'));
+  names.sort((a, b) => stem(a).localeCompare(stem(b), 'en', { numeric: true }));
+  for (const name of names.slice(0, names.length - maxArchives)) {
+    await fs.unlink(path.join(dir, name));
   }
 }
 
