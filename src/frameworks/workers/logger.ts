@@ -1,3 +1,4 @@
+import { readCustomProps } from '../../shared/custom-props';
 import { workerCloud } from './cloud';
 import { captureLogSource } from '../../shared/source-location';
 import {
@@ -174,7 +175,7 @@ function createScopedFields(request: Request): Record<string, unknown> {
   return {
     ...(sanitizeLogValue(workersLoggerState.env ?? {}, workersLoggerState.redact ?? resolveRedactionConfig()) as Record<string, unknown>),
     ...(sanitizeLogValue(
-      workersLoggerState.customProps?.(request) ?? {},
+      readCustomProps(workersLoggerState.customProps, request),
       workersLoggerState.redact ?? resolveRedactionConfig()
     ) as Record<string, unknown>),
   };

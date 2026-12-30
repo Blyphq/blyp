@@ -1,3 +1,4 @@
+import { httpLogOptions } from '../../shared/http-log-options';
 import { getArrowForMethod, getMethodColor, getResponseTimeColor, getStatusColor } from '../../core/colors';
 import {
   resolveRedactionConfig,
@@ -216,13 +217,13 @@ export function buildRequestLogData(
   redaction: ResolvedRedactionConfig = resolveRedactionConfig()
 ): HttpRequestLog {
   return {
+    ...(httpLogOptions(extra)?.minimal ? {} : buildClientDetails(request, path, redaction)),
+    ...extra,
     type,
     method: request.method,
     url: path,
     statusCode,
     responseTime,
-    ...buildClientDetails(request, path, redaction),
-    ...extra,
   };
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "@blyp/core",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "description": "Open-source logging for JavaScript and TypeScript. Trace requests and group events on Node.js and Bun with adapters for HyperJS, Next.js, Hono and Express.",
   "keywords": [
     "logger",

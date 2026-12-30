@@ -1,0 +1,52 @@
+name: Logging performance
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scripts/benchmark-elysia-logging.ts'
+      - '.github/workflows/logging-performance.yml'
+      - 'package.json'
+      - 'bun.lock'
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun test tests/logging-performance.test.ts tests/file-logging.test.ts tests/frameworks/elysia.test.ts
+      - name: Prepare base for interleaved comparison
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git cat-file -e "$BASE:scripts/benchmark-elysia-logging.ts" 2>/dev/null; then
+            mkdir -p .tmp-bench-base/scripts
+            git archive "$BASE" src package.json | tar -x -C .tmp-bench-base
+            cp scripts/benchmark-elysia-logging.ts .tmp-bench-base/scripts/
+            echo "BLYP_BENCH_CONTROL=$PWD/.tmp-bench-base/scripts/benchmark-elysia-logging.ts" >> "$GITHUB_ENV"
+          fi
+      - name: Verify all profiles and flag slower default paths
+        run: |
+          export BLYP_BENCH_OUTPUT=benchmark.json
+          bun scripts/benchmark-elysia-logging.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logging-performance
+          path: benchmark.json

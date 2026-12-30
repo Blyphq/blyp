@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module';
-import type { DestinationStream } from 'pino';
 
-type PinoPrettyFactory = (options: Record<string, unknown>) => DestinationStream;
+type PinoPrettyFactory = {
+  prettyFactory(options: Record<string, unknown>): (line: string) => string | undefined;
+};
 
 const requireForPinoPretty = createRequire(
   typeof __filename === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(__filename) ? __filename : import.meta.url
@@ -26,7 +27,7 @@ function isMissingModuleError(error: unknown): boolean {
 }
 
 function resolvePinoPrettyFactory(moduleValue: unknown): PinoPrettyFactory | null {
-  if (typeof moduleValue === 'function') {
+  if (typeof moduleValue === 'function' && 'prettyFactory' in moduleValue && typeof moduleValue.prettyFactory === 'function') {
     return moduleValue as PinoPrettyFactory;
   }
 
@@ -35,7 +36,7 @@ function resolvePinoPrettyFactory(moduleValue: unknown): PinoPrettyFactory | nul
   }
 
   const defaultExport = 'default' in moduleValue ? moduleValue.default : undefined;
-  return typeof defaultExport === 'function'
+  return typeof defaultExport === 'function' && 'prettyFactory' in defaultExport && typeof defaultExport.prettyFactory === 'function'
     ? defaultExport as PinoPrettyFactory
     : null;
 }

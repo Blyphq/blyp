@@ -14,6 +14,8 @@ import {
   withWorkOsContextOverride,
 } from '../../workos/normalize';
 import { extractWorkOsSessionCookie } from '../../workos/cookie';
+import { readCustomProps } from '../../shared/custom-props';
+import { HTTP_LOG_OPTIONS } from '../../shared/http-log-options';
 import { resolveConfig } from '../../core/config';
 import { getMethodColor, getResponseTimeColor, getStatusColor } from '../../core/colors';
 import { resolveStatusCode, shouldIgnorePath } from '../../core/helpers';
@@ -216,6 +218,10 @@ export function resolveServerLogger<Ctx>(
   config: ServerLoggerConfig<Ctx> = {},
   loggerOverride?: ReturnType<typeof createBaseLogger>
 ): ResolvedServerLogger<Ctx> {
+  const requestSampleRate = config.requestSampleRate ?? 1;
+  if (!Number.isFinite(requestSampleRate) || requestSampleRate < 0 || requestSampleRate > 1) {
+    throw new RangeError('requestSampleRate must be between 0 and 1');
+  }
   const resolvedConfig = resolveConfig({
     ...(config.level !== undefined ? { level: config.level } : {}),
     ...(config.pretty !== undefined ? { pretty: config.pretty } : {}),
@@ -283,6 +289,9 @@ export function resolveServerLogger<Ctx>(
     file,
     autoLogging,
     customProps,
+    consoleCustomProps: config.consoleCustomProps,
+    requestDetails: config.requestDetails,
+    requestSampleRate,
     logErrors,
     resolvedIncludePaths,
     resolvedIgnorePaths,
@@ -580,7 +589,8 @@ export function shouldSkipPath(
 export function shouldSkipAutoLogging<Ctx>(
   config: ResolvedServerLogger<Ctx>,
   ctx: Ctx,
-  path: string
+  path: string,
+  statusCode: number
 ): boolean {
   if (config.autoLogging === false) {
     return true;
@@ -593,7 +603,9 @@ export function shouldSkipAutoLogging<Ctx>(
     return true;
   }
 
-  return shouldSkipPath(path, config.resolvedIncludePaths, config.resolvedIgnorePaths);
+  if (shouldSkipPath(path, config.resolvedIncludePaths, config.resolvedIgnorePaths)) return true;
+  const rate = config.requestSampleRate ?? 1;
+  return rate < 1 && statusCode >= 200 && statusCode < 300 && (rate === 0 || Math.random() >= rate);
 }
 
 export function shouldSkipErrorLogging<Ctx>(
@@ -611,8 +623,17 @@ export function resolveAdditionalProps<Ctx>(
   config: ResolvedServerLogger<Ctx>,
   ctx: Ctx
 ): Record<string, unknown> {
-  return config.customProps ? config.customProps(ctx) : {};
+  const props: Record<string | symbol, unknown> = readCustomProps(config.customProps, ctx);
+  const selected = config.consoleCustomProps;
+  const keys = Object.keys(props);
+  const consoleKeys = selected || keys.some(key => httpFields.has(key))
+    ? keys.filter(key => !httpFields.has(key) && (!selected || selected.includes(key)))
+    : keys;
+  props[HTTP_LOG_OPTIONS] = { minimal: config.requestDetails === 'minimal', consoleKeys };
+  return props;
 }
+
+const httpFields = new Set(['type', 'method', 'url', 'statusCode', 'responseTime']);
 
 export function emitHttpRequestLog(
   logger: ResolvedServerLogger<unknown>['logger'],
@@ -633,20 +654,10 @@ export function emitHttpRequestLog(
     getRedactionConfig(logger)
   );
 
-  if (level === 'info') {
-    logger.info(
-      buildInfoLogMessage(request.method, statusCode, path, responseTime),
-      requestLogData
-    );
-  } else {
-    logger.info(
-      buildVerboseLogMessage(request.method, statusCode, path, responseTime),
-      requestLogData
-    );
-    if (Object.keys(additionalProps).length > 0) {
-      logger.debug('Request context', additionalProps);
-    }
-  }
+  const message = level === 'info'
+    ? buildInfoLogMessage(request.method, statusCode, path, responseTime)
+    : buildVerboseLogMessage(request.method, statusCode, path, responseTime);
+  logger.info(message, requestLogData);
 
   return requestLogData;
 }

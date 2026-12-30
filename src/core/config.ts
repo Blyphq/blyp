@@ -128,6 +128,10 @@ export const DEFAULT_FILE_CONFIG: Required<LogFileConfig> = {
   enabled: true,
   dir: '',
   archiveDir: '',
+  maxPendingBytes: 16 * 1024 * 1024,
+  workerId: '',
+  persistent: false,
+  worker: false,
   format: 'ndjson',
   rotation: DEFAULT_ROTATION_CONFIG,
 };

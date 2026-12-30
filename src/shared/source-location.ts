@@ -7,7 +7,7 @@ export interface LogSource {
 
 // V8 and Bun use "at fn (file:line:column)" or "at file:line:column".
 // Only keep code locations, never URL credentials, query strings or machine roots.
-export function stackLocations(stack?: string): LogSource[] {
+export function stackLocations(stack?: string, firstOnly = false): LogSource[] {
   if (typeof stack !== 'string') return [];
   const locations: LogSource[] = [];
   for (const frame of stack.split('\n').slice(1, 32)) {
@@ -24,6 +24,7 @@ export function stackLocations(stack?: string): LogSource[] {
     if (/^src\/(?:core\/(?:log-record|logger|structured-log)|frameworks\/standalone\/logger)\.ts$/.test(file)) continue;
     const name = match[1]?.replace(/^Object\./, '');
     locations.push({ file, line: Number(match[3]), column: Number(match[4]), ...(name && name !== '<anonymous>' ? { function: name } : {}) });
+    if (firstOnly) break;
   }
   return locations;
 }
@@ -32,7 +33,7 @@ export function captureLogSource(boundary: Function = captureLogSource): LogSour
   const error = new Error();
   if (typeof Error.captureStackTrace === 'function') {
     Error.captureStackTrace(error, boundary);
-    return stackLocations(error.stack)[0];
+    return stackLocations(error.stack, true)[0];
   }
   return stackLocations(error.stack).find(frame => !frame.file.endsWith('source-location.ts'));
 }

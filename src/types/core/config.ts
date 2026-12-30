@@ -36,6 +36,14 @@ export interface LogFileConfig {
   enabled?: boolean;
   dir?: string;
   archiveDir?: string;
+  /** Maximum queued NDJSON bytes per stream before new writes are dropped. */
+  maxPendingBytes?: number;
+  /** Unique, stable name for an isolated worker directory. Empty uses shared files. */
+  workerId?: string;
+  /** Reuse file handles until rotation or shutdown. */
+  persistent?: boolean;
+  /** Experimental dedicated file writer thread. */
+  worker?: boolean;
   format?: 'ndjson';
   rotation?: LogRotationConfig;
 }

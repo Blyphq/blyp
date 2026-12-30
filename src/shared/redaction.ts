@@ -77,6 +77,8 @@ const DEFAULT_REDACTION_PATTERNS = [
   },
 ] as const;
 
+// Derive the quick check from the same rules so a new token pattern can't be skipped.
+const TOKEN_CANDIDATE_PATTERN = new RegExp(DEFAULT_REDACTION_PATTERNS.map(({ pattern }) => pattern.source).join('|'));
 const CARD_CANDIDATE_PATTERN = /\b(?:\d[ -]*?){16}\b/g;
 
 interface SanitizerContext {
@@ -116,15 +118,30 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function getKeySet(config: ResolvedRedactionConfig): Set<string> {
-  return new Set(config.keys.map((key) => key.toLowerCase()));
+// Resolved configs are reused across records, but their key arrays are mutable.
+// Check a snapshot before reusing either lookup, including in-place edits.
+interface RedactionLookups {
+  snapshot: string[];
+  keys: Set<string>;
+  headers: Set<string>;
 }
 
-function getSensitiveHeaderSet(config: ResolvedRedactionConfig): Set<string> {
-  return new Set([
-    ...DEFAULT_SENSITIVE_HEADERS,
-    ...config.keys.map((key) => key.toLowerCase()),
-  ]);
+const redactionLookups = new WeakMap<string[], RedactionLookups>();
+
+function getLookups({ keys }: ResolvedRedactionConfig): RedactionLookups {
+  const existing = redactionLookups.get(keys);
+  if (existing && existing.snapshot.length === keys.length &&
+      existing.snapshot.every((key, i) => key === keys[i])) {
+    return existing;
+  }
+  const normalized = new Set(keys.map(key => key.toLowerCase()));
+  const lookups = {
+    snapshot: Array.from(keys),
+    keys: normalized,
+    headers: new Set([...DEFAULT_SENSITIVE_HEADERS, ...normalized]),
+  };
+  redactionLookups.set(keys, lookups);
+  return lookups;
 }
 
 function splitPath(path: string): string[] {
@@ -207,13 +224,18 @@ function sanitizeString(
 
   let sanitized = value;
 
-  for (const { type, pattern } of DEFAULT_REDACTION_PATTERNS) {
-    sanitized = sanitized.replace(pattern, `[REDACTED:${type}]`);
+  // Custom patterns below must always run, even on short strings.
+  if (TOKEN_CANDIDATE_PATTERN.test(value)) {
+    for (const { type, pattern } of DEFAULT_REDACTION_PATTERNS) {
+      sanitized = sanitized.replace(pattern, `[REDACTED:${type}]`);
+    }
   }
 
-  sanitized = sanitized.replace(CARD_CANDIDATE_PATTERN, (match) => {
-    return isCardMatch(match) ? '[REDACTED:card]' : match;
-  });
+  if (sanitized.length >= 16) {
+    sanitized = sanitized.replace(CARD_CANDIDATE_PATTERN, (match) => {
+      return isCardMatch(match) ? '[REDACTED:card]' : match;
+    });
+  }
 
   for (const pattern of config.patterns) {
     sanitized = sanitized.replace(toGlobalPattern(pattern), '[REDACTED:pattern]');
@@ -241,37 +263,28 @@ function sanitizeNormalizedValue(
     return value;
   }
 
+  // normalizeLogValue already made an isolated copy of all containers.
+  // Reuse it and skip allocating paths when no path rules were supplied.
+  const trackPath = config.paths.length > 0;
   if (Array.isArray(value)) {
     return value.map((entry, index) => {
-      return sanitizeNormalizedValue(entry, config, keySet, {
-        path: [...context.path, String(index)],
-        skipPatternScanning: context.skipPatternScanning,
-      });
+      const child = trackPath ? { ...context, path: [...context.path, String(index)] } : context;
+      return sanitizeNormalizedValue(entry, config, keySet, child);
     });
   }
+  if (!isPlainObject(value)) return value;
 
-  if (!isPlainObject(value)) {
-    return value;
-  }
-
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => {
-    const nextPath = [...context.path, key];
-    if (keySet.has(key.toLowerCase()) || matchesConfiguredPath(nextPath, config)) {
-      if (
-        entry === null ||
-        entry === undefined ||
-        typeof entry === 'string' ||
-        typeof entry === 'number' ||
-        typeof entry === 'boolean'
-      ) {
-        return [key, REDACTED_VALUE];
-      }
+  for (const key of Object.keys(value)) {
+    const entry = value[key];
+    const child = trackPath ? { ...context, path: [...context.path, key] } : context;
+    const sensitive = keySet.has(key.toLowerCase()) || (trackPath && matchesConfiguredPath(child.path, config));
+    if (sensitive && (entry == null || typeof entry !== 'object')) {
+      value[key] = REDACTED_VALUE;
+    } else {
+      value[key] = sanitizeNormalizedValue(entry, config, keySet, child);
     }
-    return [key, sanitizeNormalizedValue(entry, config, keySet, {
-      path: nextPath,
-      skipPatternScanning: context.skipPatternScanning,
-    })];
-  }));
+  }
+  return value;
 }
 
 export function resolveRedactionConfig(
@@ -305,7 +318,7 @@ export function sanitizeLogValue(
   context: SanitizerContext = { path: [] }
 ): unknown {
   const normalized = normalizeLogValue(value);
-  return sanitizeNormalizedValue(normalized, config, getKeySet(config), context);
+  return sanitizeNormalizedValue(normalized, config, getLookups(config).keys, context);
 }
 
 export function sanitizeLogMessage(message: unknown, config: ResolvedRedactionConfig): string {
@@ -356,7 +369,7 @@ export function sanitizeHeaders(
   config: ResolvedRedactionConfig
 ): HeaderRecord {
   const record = toHeaderRecord(headers as RequestLike['headers']);
-  const sensitiveHeaders = getSensitiveHeaderSet(config);
+  const sensitiveHeaders = getLookups(config).headers;
   const sanitized: HeaderRecord = {};
 
   for (const [key, value] of Object.entries(record)) {

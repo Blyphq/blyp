@@ -1,3 +1,4 @@
+export { getActiveRequestTraceId } from '../shared/request-context';
 export { createElysiaLogger, createElysiaLogger as createLogger } from './logger';
 export type {
   ClientLogIngestionConfig,

@@ -10,7 +10,7 @@ import { blypPlugin } from '../../src/frameworks/farmjs';
 import { resetConfigCache } from '../../src/core/config';
 import { createDrizzleDatabaseAdapter } from '../../src/database';
 import { createClientPayload } from '../helpers/client-payload';
-import { makeTempDir, readJsonLines, waitForFileFlush } from '../helpers/fs';
+import { makeTempDir, readJsonLines } from '../helpers/fs';
 
 function createManager(plugin: FarmPlugin): PluginManager {
   const manager = new PluginManager({
@@ -54,10 +54,14 @@ describe('Farm.js integration', () => {
     resetConfigCache();
   });
 
-  afterEach(async () => {
+  async function closeManagers() {
     for (const manager of managers.splice(0)) {
       await manager.closeRuntime('test');
     }
+  }
+
+  afterEach(async () => {
+    await closeManagers();
     fs.rmSync(tempDir, { recursive: true, force: true });
     resetConfigCache();
   });
@@ -114,7 +118,7 @@ describe('Farm.js integration', () => {
     expect(response.status).toBe(201);
     expect(response.headers.get('x-app')).toBe('farm');
     expect(response.headers.get('x-blyp-trace-id')).toBe(handlerTraceId);
-    await waitForFileFlush();
+    await closeManagers();
 
     const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
     const handlerRecord = records.find((record) => record.message === 'farm-handler');
@@ -155,7 +159,7 @@ describe('Farm.js integration', () => {
       },
       { kind: 'api', route: { pathname: '/api/throw', pattern: '/api/throw' } }
     )).rejects.toThrow('farm exploded');
-    await waitForFileFlush();
+    await closeManagers();
 
     const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
     const requests = requestRecords(records);
@@ -189,7 +193,7 @@ describe('Farm.js integration', () => {
     );
 
     await Promise.all([run('one', 10), run('two', 0)]);
-    await waitForFileFlush();
+    await closeManagers();
     const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
     expect(records.find((record) => record.message === 'request-one')?.traceId).toBe('trace_one');
     expect(records.find((record) => record.message === 'request-two')?.traceId).toBe('trace_two');
@@ -219,7 +223,7 @@ describe('Farm.js integration', () => {
     expect(handled).toBe(false);
     expect(response.status).toBe(204);
     expect(response.headers.get('x-blyp-trace-id')).toMatch(/^trace_/);
-    await waitForFileFlush();
+    await closeManagers();
     const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
     expect(records.some((record) => record.message === '[client] farm browser event')).toBe(true);
     expect(requestRecords(records)).toHaveLength(0);
@@ -242,7 +246,7 @@ describe('Farm.js integration', () => {
       durationMs: 1,
     });
     emitFarmEvent({ type: 'middleware.error', name: 'auth', error: new Error('denied') });
-    await waitForFileFlush();
+    await closeManagers();
 
     const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
     expect(records.some((record) => record.message === '[farm] server.ready')).toBe(true);
@@ -283,7 +287,7 @@ describe('Farm.js integration', () => {
       status: 200,
       durationMs: 1,
     });
-    await waitForFileFlush();
+    await closeManagers();
 
     const allRecords = readJsonLines(path.join(allDir, 'log.ndjson'));
     const explicitRecords = readJsonLines(path.join(explicitDir, 'log.ndjson'));

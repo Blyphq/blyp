@@ -502,7 +502,6 @@ export function blypPlugin(config: FarmJsLoggerConfig = {}) {
             event.request.url,
             event.request.headers
           );
-          const props = resolveFarmProps(event, event.response);
 
           if (isErrorStatus(statusCode)) {
             if (!shouldSkipErrorLogging(shared, path)) {
@@ -514,11 +513,11 @@ export function blypPlugin(config: FarmJsLoggerConfig = {}) {
                 statusCode,
                 Math.round(event.durationMs),
                 toErrorLike(undefined, statusCode),
-                props
+                resolveFarmProps(event, event.response)
               );
               event.req.set(BLYP_ERROR_LOGGED_KEY, true);
             }
-          } else if (!shouldSkipAutoLogging(shared, createLoggerContext(event, event.response), path)) {
+          } else if (!shouldSkipAutoLogging(shared, createLoggerContext(event, event.response), path, statusCode)) {
             emitHttpRequestLog(
               shared.logger,
               shared.level,
@@ -526,7 +525,7 @@ export function blypPlugin(config: FarmJsLoggerConfig = {}) {
               path,
               statusCode,
               Math.round(event.durationMs),
-              props
+              resolveFarmProps(event, event.response)
             );
           }
         }

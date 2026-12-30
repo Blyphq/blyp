@@ -134,7 +134,7 @@ export function createExpressLogger(config: ExpressLoggerConfig = {}): RequestHa
           return;
         }
 
-        if (!shouldSkipAutoLogging(shared, context, path)) {
+        if (!shouldSkipAutoLogging(shared, context, path, res.statusCode)) {
           emitHttpRequestLog(
             shared.logger,
             shared.level,

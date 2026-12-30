@@ -1,3 +1,17 @@
+# 0.1.44 — Reliable request logging and asynchronous file rotation
+
+- Batch file writes asynchronously and stream gzip compression outside the shared file lock. Keep the newest archives when workers finish compressing out of order.
+- Log the final Elysia response status, including returned sign-in refusals. Share a request ID with an existing application logger using `getActiveRequestTraceId()`.
+- Show redacted `customProps` on automatic HTTP console lines even when file logging is disabled. Protect HTTP fields and keep the basic record when a callback throws.
+- Skip repeated lookups for a missing optional OpenTelemetry API. Use `requestDetails: 'minimal'` or `requestSampleRate` to reduce work on high-volume routes.
+- Wait for console writes and deferred Elysia access logs during shutdown. Use `forwardWorkerLogs` in a parent process to combine individual worker pipes.
+
+**Upgrade notes**
+
+- Review `customProps` before upgrading. To limit console output to the request ID, set `consoleCustomProps: ['requestId']`. Use `[]` to hide all custom fields on automatic console lines.
+- File writes are now queued. Await `logger.flush()` before reading logs and `logger.shutdown()` before exiting. Check the result for failures or timeouts. A full queue drops new file writes and reports a failed flush.
+- Upgrade all writers sharing a log directory together, or use separate directories during rollout. See the [file logging guide](https://github.com/Blyphq/blyp/blob/v0.1.44/docs/README.md#file-logging).
+
 # 0.1.43 — Package provenance and logging guides
 
 - Publish Core from GitHub Actions with npm provenance. Install the current release with `npm install @blyp/core@latest`.
