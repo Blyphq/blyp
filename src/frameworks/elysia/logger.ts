@@ -133,6 +133,9 @@ export function createElysiaLogger(
       const state = requests.get(requestContext.request);
       if (state) state.earlyContext = requestContext;
       else enterRequestContext();
+      // Bun lazily exposes incoming headers. Materialize them before it
+      // releases the HTTP request, while leaving customProps deferred.
+      if (shared.customProps || shared.requestDetails !== 'minimal') void requestContext.request.headers;
       const traceId = createRequestTraceId();
       requestContext.startTime = performance.now();
       requestContext.blypTraceId = traceId;

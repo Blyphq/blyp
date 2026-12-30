@@ -27,6 +27,37 @@ describe('Elysia Integration', () => {
     resetConfigCache();
   });
 
+  it('retains lazy Bun request headers for deferred access logs over HTTP', async () => {
+    const plugin = createElysiaLogger({
+      pretty: false, requestDetails: 'minimal', logDir: tempDir,
+      customProps: ({ request }) => ({ requestId: request.headers.get('x-request-id') }),
+    });
+    const app = new Elysia().use(plugin)
+      .get('/ok', () => 'ok')
+      .get('/signin', () => new Response('no', { status: 429 }));
+    const server = Bun.serve({
+      hostname: '127.0.0.1', port: 0, fetch: request => app.handle(request),
+    });
+    try {
+      const ids = Array.from({ length: 16 }, (_, i) => 'id-' + i);
+      await Promise.all(ids.map(async (id, i) => {
+        const route = i % 2 ? '/ok' : '/signin';
+        const res = await fetch('http://127.0.0.1:' + server.port + route, {
+          headers: { 'x-request-id': id },
+        });
+        await res.text();
+        expect(res.status).toBe(i % 2 ? 200 : 429);
+      }));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await plugin.decorator.log.flush();
+      const rows = readJsonLines(path.join(tempDir, 'log.ndjson'));
+      expect(rows.map(row => (row.data as { requestId: string }).requestId).sort()).toEqual(ids.sort());
+    } finally {
+      await server.stop(true);
+      await plugin.decorator.log.shutdown();
+    }
+  });
+
   it('logs the actual Elysia response exactly once, including refused sign-ins and handled errors', async () => {
     const plugin = createElysiaLogger({
       pretty: false,
