@@ -77,6 +77,8 @@ const DEFAULT_REDACTION_PATTERNS = [
   },
 ] as const;
 
+// Derive the quick check from the same rules so a new token pattern can't be skipped.
+const TOKEN_CANDIDATE_PATTERN = new RegExp(DEFAULT_REDACTION_PATTERNS.map(({ pattern }) => pattern.source).join('|'));
 const CARD_CANDIDATE_PATTERN = /\b(?:\d[ -]*?){16}\b/g;
 
 interface SanitizerContext {
@@ -222,13 +224,18 @@ function sanitizeString(
 
   let sanitized = value;
 
-  for (const { type, pattern } of DEFAULT_REDACTION_PATTERNS) {
-    sanitized = sanitized.replace(pattern, `[REDACTED:${type}]`);
+  // Custom patterns below must always run, even on short strings.
+  if (TOKEN_CANDIDATE_PATTERN.test(value)) {
+    for (const { type, pattern } of DEFAULT_REDACTION_PATTERNS) {
+      sanitized = sanitized.replace(pattern, `[REDACTED:${type}]`);
+    }
   }
 
-  sanitized = sanitized.replace(CARD_CANDIDATE_PATTERN, (match) => {
-    return isCardMatch(match) ? '[REDACTED:card]' : match;
-  });
+  if (sanitized.length >= 16) {
+    sanitized = sanitized.replace(CARD_CANDIDATE_PATTERN, (match) => {
+      return isCardMatch(match) ? '[REDACTED:card]' : match;
+    });
+  }
 
   for (const pattern of config.patterns) {
     sanitized = sanitized.replace(toGlobalPattern(pattern), '[REDACTED:pattern]');

@@ -3,6 +3,15 @@ import { normalizeLogValue } from '../src/shared/log-value';
 import { resolveRedactionConfig, sanitizeHeaders, sanitizeLogValue } from '../src/shared/redaction';
 
 describe('redaction of normalized log data', () => {
+  it('keeps all token, card and custom pattern replacements on the quick path', () => {
+    const config = resolveRedactionConfig({ patterns: [/XX/] });
+    const value = 'Bearer abcdefghijklmnopqrst eyJa.b.c sk-12345678901234567890 pk_test_1234567890123456 4111 1111 1111 1111 XX';
+    expect(sanitizeLogValue([value, value, 'XX', '4111111111111111'], config)).toEqual([
+      ...Array(2).fill('[REDACTED:bearer] [REDACTED:jwt] [REDACTED:api_key] [REDACTED:api_key] [REDACTED:card] [REDACTED:pattern]'),
+      '[REDACTED:pattern]', '[REDACTED:card]',
+    ]);
+  });
+
   it('refreshes both lookups when redaction keys change in place or are replaced', () => {
     const config = resolveRedactionConfig({ keys: ['custom'] });
     const input = { custom: 'one', changed: 'two', added: 'three', 'x-auth-token': 'four' };
