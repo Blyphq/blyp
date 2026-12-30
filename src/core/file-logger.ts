@@ -1,6 +1,7 @@
-import fs from 'fs';
+import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
 import path from 'path';
-import { gzipSync } from 'fflate';
 import type { BlypConfig } from './config';
 import type {
   FileLoggerDependencies,
@@ -11,24 +12,69 @@ import type {
 
 export type { LogRecord } from '../types/core/file-logger';
 
-function gzipBuffer(buf: Buffer): Buffer {
-  return Buffer.from(gzipSync(buf));
+const MAX_BATCH_BYTES = 256 * 1024;
+const STALE_LOCK_MS = 30_000;
+
+async function gzipFile(input: string, output: string): Promise<void> {
+  await pipeline(createReadStream(input), createGzip(), createWriteStream(output, { flags: 'wx' }));
 }
 
 function warnWithConsole(message: string, error?: unknown): void {
   console.warn(`[Blyp] Warning: ${message}`, error);
 }
 
-function ensureDirectory(dirPath: string): void {
-  fs.mkdirSync(dirPath, { recursive: true });
+async function statIfPresent(file: string) {
+  try {
+    return await fs.stat(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
 }
 
-function getFileSize(filePath: string): number {
-  try {
-    return fs.statSync(filePath).size;
-  } catch {
-    return 0;
+// mkdir is atomic across local processes and Bun workers. Only hold the lock
+// for active file operations, never while streaming a potentially large gzip.
+async function withStreamLock(stream: StreamState, work: () => Promise<void>): Promise<void> {
+  const lock = `${stream.activePath}.lock`;
+  let createdParent = false;
+  while (true) {
+    try {
+      await fs.mkdir(lock);
+      break;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' && !createdParent) {
+        await fs.mkdir(path.dirname(lock), { recursive: true });
+        createdParent = true;
+        continue;
+      }
+      if (code !== 'EEXIST') throw error;
+      const stat = await statIfPresent(lock);
+      if (!stat) continue;
+      // Recover a lock left behind by an abruptly terminated writer.
+      if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) {
+        await fs.rmdir(lock).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+        continue;
+      }
+      await new Promise(resolve => setTimeout(resolve, 2 + Math.random() * 5));
+    }
   }
+  try {
+    return await work();
+  } finally {
+    await fs.rmdir(lock);
+  }
+}
+
+function createStream(dir: string, archivePrefix: string): StreamState {
+  return {
+    activePath: path.join(dir, `${archivePrefix}.ndjson`),
+    archivePrefix,
+    pendingBytes: 0,
+    tail: Promise.resolve(),
+  };
 }
 
 function formatArchiveTimestamp(timestamp: Date): string {
@@ -41,45 +87,32 @@ function formatArchiveTimestamp(timestamp: Date): string {
   return `${year}${month}${day}T${hours}${minutes}${seconds}Z`;
 }
 
-function getUniqueArchivePath(basePath: string, extension: string): string {
-  let candidate = `${basePath}${extension}`;
-  let suffix = 1;
-
-  while (fs.existsSync(candidate)) {
-    candidate = `${basePath}-${suffix}${extension}`;
-    suffix += 1;
+async function nextArchivePath(dir: string, prefix: string): Promise<string> {
+  const base = `${prefix}.${formatArchiveTimestamp(new Date())}`;
+  const names = new Set(await fs.readdir(dir));
+  for (let i = 0; ; i++) {
+    const name = `${base}${i ? '-' + i : ''}.ndjson`;
+    if (['', '.gz', '.pending', '.gz.tmp'].every(ext => !names.has(name + ext))) {
+      return path.join(dir, name);
+    }
   }
-
-  return candidate;
 }
 
-function pruneArchives(
-  archiveDir: string,
-  archivePrefix: string,
-  maxArchives: number,
-  warn: (message: string, error?: unknown) => void
-): void {
-  const prefix = `${archivePrefix}.`;
+async function pruneArchives(dir: string, prefix: string, maxArchives: number): Promise<void> {
+  // Match the exact stream so pruning "log" cannot remove "log.error" archives.
+  const archivePattern = /^\d{8}T\d{6}Z(-\d+)?\.ndjson(\.gz)?$/;
+  const names = (await fs.readdir(dir)).filter(name =>
+    name.startsWith(prefix + '.') && archivePattern.test(name.slice(prefix.length + 1))
+  );
+  if (names.length <= maxArchives) return;
 
-  try {
-    const archivePaths = fs
-      .readdirSync(archiveDir)
-      .filter((name) =>
-        name.startsWith(prefix) &&
-        (name.endsWith('.ndjson') || name.endsWith('.ndjson.gz'))
-      )
-      .map((name) => path.join(archiveDir, name))
-      .sort((left, right) => {
-        return fs.statSync(left).mtimeMs - fs.statSync(right).mtimeMs;
-      });
-
-    const deleteCount = Math.max(archivePaths.length - maxArchives, 0);
-
-    for (let index = 0; index < deleteCount; index += 1) {
-      fs.rmSync(archivePaths[index]!);
-    }
-  } catch (error) {
-    warn(`Failed to prune archives for ${archivePrefix}`, error);
+  const archives = await Promise.all(names.map(async name => {
+    const file = path.join(dir, name);
+    return { file, time: (await fs.stat(file)).mtimeMs };
+  }));
+  archives.sort((a, b) => a.time - b.time || a.file.localeCompare(b.file, 'en', { numeric: true }));
+  for (const { file } of archives.slice(0, archives.length - maxArchives)) {
+    await fs.unlink(file);
   }
 }
 
@@ -95,7 +128,7 @@ function createSafeReplacer() {
       return '[undefined]';
     }
 
-    if (typeof value === 'symbol') {
+    if (typeof value === 'symbol' || typeof value === 'bigint') {
       return value.toString();
     }
 
@@ -115,157 +148,199 @@ export function serializeLogRecord(record: LogRecord): string {
   return JSON.stringify(record, createSafeReplacer());
 }
 
-function resolveFileLoggerConfig(config: BlypConfig): ResolvedFileLoggerConfig {
+export function resolveFileLoggerConfig(config: BlypConfig): ResolvedFileLoggerConfig {
   const fileConfig = config.file;
-  const dir = fileConfig?.dir || config.logDir || path.join(process.cwd(), 'logs');
-  const archiveDir = fileConfig?.archiveDir || path.join(dir, 'archive');
+  const id = fileConfig?.workerId;
+  if (id && (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id))) {
+    throw new Error('file.workerId must contain 1–64 letters, digits, underscores or hyphens');
+  }
+  const partition = id ? 'worker-' + id : '';
+  const dir = path.resolve(fileConfig?.dir || config.logDir || 'logs', partition);
+  const archiveDir = fileConfig?.archiveDir
+    ? path.resolve(fileConfig.archiveDir, partition)
+    : path.join(dir, 'archive');
   const rotation = fileConfig?.rotation;
 
   return {
     enabled: fileConfig?.enabled ?? true,
     dir,
     archiveDir,
+    maxPendingBytes: fileConfig?.maxPendingBytes ?? 16 * 1024 * 1024,
+    persistent: fileConfig?.persistent ?? false,
     rotationEnabled: rotation?.enabled ?? true,
     maxSizeBytes: rotation?.maxSizeBytes ?? 10 * 1024 * 1024,
-    maxArchives: rotation?.maxArchives ?? 5,
-    compress: rotation?.compress ?? true,
+    maxArchives: Math.max(0, rotation?.maxArchives ?? 5),
+    compress: (rotation?.compress ?? true) && rotation?.maxArchives !== 0,
   };
+}
+
+async function closeStream(stream: StreamState): Promise<void> {
+  const handle = stream.handle;
+  stream.handle = undefined;
+  stream.identity = undefined;
+  await handle?.close();
 }
 
 export class RotatingFileLogger {
   private readonly config: ResolvedFileLoggerConfig;
-  private readonly gzip: (input: Buffer) => Buffer;
+  private readonly gzip: typeof gzipFile;
   private readonly warn: (message: string, error?: unknown) => void;
   private readonly combined: StreamState;
   private readonly error: StreamState;
+  private closed = false;
+  private failure?: Error;
+  private reportedFailure?: Error;
 
   constructor(config: BlypConfig, dependencies: FileLoggerDependencies = {}) {
     this.config = resolveFileLoggerConfig(config);
-    this.gzip = dependencies.gzip ?? gzipBuffer;
+    this.gzip = dependencies.gzip ?? gzipFile;
     this.warn = dependencies.warn ?? warnWithConsole;
-    this.combined = {
-      activePath: path.join(this.config.dir, 'log.ndjson'),
-      archivePrefix: 'log',
-      bytes: 0,
-      queue: [],
-      processing: false,
-    };
-    this.error = {
-      activePath: path.join(this.config.dir, 'log.error.ndjson'),
-      archivePrefix: 'log.error',
-      bytes: 0,
-      queue: [],
-      processing: false,
-    };
-
-    if (!this.config.enabled) {
-      return;
-    }
-
-    ensureDirectory(this.config.dir);
-    ensureDirectory(this.config.archiveDir);
-    this.seedStream(this.combined);
-    this.seedStream(this.error);
+    this.combined = createStream(this.config.dir, 'log');
+    this.error = createStream(this.config.dir, 'log.error');
   }
 
   write(record: LogRecord): void {
-    if (!this.config.enabled) {
-      return;
-    }
+    if (!this.config.enabled || this.closed) return;
 
     const line = `${serializeLogRecord(record)}\n`;
-    this.enqueue(this.combined, line);
-
+    const bytes = Buffer.byteLength(line);
+    this.enqueue(this.combined, line, bytes);
     if (record.level === 'error' || record.level === 'critical') {
-      this.enqueue(this.error, line);
+      this.enqueue(this.error, line, bytes);
     }
   }
 
-  private enqueue(stream: StreamState, line: string): void {
-    stream.queue.push(line);
-    this.processQueue(stream);
+  async flush(): Promise<void> {
+    // Each waiter must see failures since its own starting point, even if
+    // another concurrent flush finishes first.
+    const reported = this.reportedFailure;
+    await Promise.all([this.combined, this.error].map(async stream => {
+      await stream.tail;
+      await stream.archiveTask;
+    }));
+    if (this.failure && this.failure !== reported) {
+      this.reportedFailure = this.failure;
+      throw this.failure;
+    }
   }
 
-  private processQueue(stream: StreamState): void {
-    if (stream.processing) {
-      return;
-    }
-
-    stream.processing = true;
-
+  async shutdown(): Promise<void> {
+    this.closed = true;
     try {
-      while (stream.queue.length > 0) {
-        const queuedLine = stream.queue.shift();
-        if (queuedLine === undefined) {
-          continue;
-        }
-
-        try {
-          this.append(stream, queuedLine);
-        } catch (error) {
-          this.warn(`Failed writing log line for ${stream.archivePrefix}`, error);
-        }
-      }
+      await this.flush();
     } finally {
-      stream.processing = false;
+      await Promise.all([closeStream(this.combined), closeStream(this.error)]);
     }
   }
 
-  private seedStream(stream: StreamState): void {
-    stream.bytes = getFileSize(stream.activePath);
-
-    if (this.config.rotationEnabled && stream.bytes > this.config.maxSizeBytes && stream.bytes > 0) {
-      this.rotate(stream);
-      fs.closeSync(fs.openSync(stream.activePath, 'a'));
-      stream.bytes = 0;
-    }
-  }
-
-  private append(stream: StreamState, line: string): void {
-    ensureDirectory(this.config.dir);
-    const lineBytes = Buffer.byteLength(line, 'utf8');
-
-    if (
-      this.config.rotationEnabled &&
-      stream.bytes > 0 &&
-      stream.bytes + lineBytes > this.config.maxSizeBytes
-    ) {
-      this.rotate(stream);
-    }
-
-    fs.appendFileSync(stream.activePath, line, 'utf8');
-    stream.bytes += lineBytes;
-  }
-
-  private rotate(stream: StreamState): void {
-    ensureDirectory(this.config.archiveDir);
-    if (!fs.existsSync(stream.activePath) || stream.bytes === 0) {
-      stream.bytes = 0;
+  private enqueue(stream: StreamState, line: string, bytes: number): void {
+    if (stream.pendingBytes + bytes > this.config.maxPendingBytes) {
+      if (this.failure === this.reportedFailure) {
+        this.failure = new Error(`File queue full for ${stream.archivePrefix}, dropping new records`);
+        this.warn(this.failure.message);
+      }
       return;
     }
 
-    const archiveTimestamp = formatArchiveTimestamp(new Date());
-    const archiveBasePath = path.join(
-      this.config.archiveDir,
-      `${stream.archivePrefix}.${archiveTimestamp}`
-    );
-    const archivePath = getUniqueArchivePath(archiveBasePath, '.ndjson');
+    stream.pendingBytes += bytes;
+    if (!stream.batch || stream.batch.bytes + bytes > MAX_BATCH_BYTES) {
+      const batch = { lines: [] as string[], bytes: 0 };
+      stream.batch = batch;
+      // One pending batch can collect many calls while the previous one drains.
+      stream.tail = stream.tail.then(async () => {
+        if (stream.batch === batch) stream.batch = undefined;
+        try {
+          await this.append(stream, batch.lines);
+        } catch (error) {
+          this.failure = error instanceof Error ? error : new Error(String(error));
+          this.warn(`Failed writing logs for ${stream.archivePrefix}`, error);
+        } finally {
+          stream.pendingBytes -= batch.bytes;
+        }
+      });
+    }
+    stream.batch.lines.push(line);
+    stream.batch.bytes += bytes;
+  }
 
-    fs.renameSync(stream.activePath, archivePath);
-
-    if (this.config.compress) {
+  private async append(stream: StreamState, lines: string[]): Promise<void> {
+    const { archiveDir, rotationEnabled, maxSizeBytes, compress } = this.config;
+    let offset = 0;
+    while (offset < lines.length) {
+      let archive: string | undefined;
       try {
-        const compressedPath = `${archivePath}.gz`;
-        const gzipped = this.gzip(fs.readFileSync(archivePath));
-        fs.writeFileSync(compressedPath, gzipped);
-        fs.rmSync(archivePath);
-      } catch (error) {
-        this.warn(`Failed to gzip archive ${archivePath}`, error);
+        await withStreamLock(stream, async () => {
+          // Another worker may have appended or rotated since our last batch.
+          const active = rotationEnabled || stream.handle ? await statIfPresent(stream.activePath) : undefined;
+          if (stream.handle && (!active || active.ino !== stream.identity?.ino || active.dev !== stream.identity.dev)) {
+            await closeStream(stream);
+          }
+          let size = active?.size ?? 0;
+          if (rotationEnabled && size && size + Buffer.byteLength(lines[offset]!) > maxSizeBytes) {
+            if (stream.handle) await closeStream(stream);
+            await fs.mkdir(archiveDir, { recursive: true });
+            const target = await nextArchivePath(archiveDir, stream.archivePrefix);
+            await fs.rename(stream.activePath, compress ? target + '.pending' : target);
+            archive = target;
+            size = 0;
+          }
+          const start = offset;
+          while (offset < lines.length) {
+            const bytes = Buffer.byteLength(lines[offset]!);
+            if (rotationEnabled && size && size + bytes > maxSizeBytes) break;
+            size += bytes;
+            offset++;
+          }
+          const chunk = lines.slice(start, offset).join('');
+          if (!this.config.persistent) {
+            await fs.appendFile(stream.activePath, chunk);
+            return;
+          }
+          // Validate the pathname under the same lock as the write. Another
+          // process can have rotated the file since the previous batch.
+          if (!stream.handle) {
+            stream.handle = await fs.open(stream.activePath, 'a');
+            stream.identity = active && !archive ? active : await stream.handle.stat();
+          }
+          await stream.handle.appendFile(chunk);
+        });
+      } finally {
+        if (archive) {
+          // Overlap compression with appends, but never build an unbounded
+          // queue of pending files when compression falls behind.
+          await stream.archiveTask;
+          stream.archiveTask = this.finishArchive(stream, archive).catch(error => {
+            this.failure = error instanceof Error ? error : new Error(String(error));
+            this.warn(`Failed to finish archive ${archive}`, error);
+          });
+        }
       }
     }
+  }
 
-    stream.bytes = 0;
-    pruneArchives(this.config.archiveDir, stream.archivePrefix, this.config.maxArchives, this.warn);
+  private async compressArchive(archive: string): Promise<void> {
+    const pending = archive + '.pending';
+    const temporary = archive + '.gz.tmp';
+    try {
+      await this.gzip(pending, temporary);
+      await fs.rename(temporary, archive + '.gz');
+    } catch (error) {
+      this.warn(`Failed to gzip archive ${archive}`, error);
+      await fs.rename(pending, archive);
+      await fs.rm(temporary, { force: true });
+      return;
+    }
+    await fs.unlink(pending);
+  }
+
+  private async finishArchive(stream: StreamState, archive: string): Promise<void> {
+    const { archiveDir, maxArchives, compress } = this.config;
+    if (compress) await this.compressArchive(archive);
+    try {
+      await withStreamLock(stream, () => pruneArchives(archiveDir, stream.archivePrefix, maxArchives));
+    } catch (error) {
+      this.warn(`Failed to prune archives for ${stream.archivePrefix}`, error);
+    }
   }
 }
 

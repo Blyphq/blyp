@@ -4,6 +4,7 @@ export default defineConfig([
   {
     entry: {
       index: 'src/index.ts',
+      'file-worker': 'src/core/file-worker.ts',
       s3: 'src/s3/index.ts',
       'better-auth': 'src/better-auth/index.ts',
       clerk: 'src/clerk/index.ts',

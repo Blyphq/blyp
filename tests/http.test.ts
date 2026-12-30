@@ -136,7 +136,7 @@ describe('HTTP Connector', () => {
     expect(process.listenerCount('SIGTERM')).toBe(sigtermListeners + 1);
   });
 
-  it('auto-forwards server logs to every ready HTTP auto target and skips client_log records', () => {
+  it('auto-forwards server logs to every ready HTTP auto target and skips client_log records', async () => {
     const emitted: Array<{ name: string; payload: HTTPNormalizedRecord }> = [];
     setHTTPTestHooks({
       createTransport: (config) => ({
@@ -175,6 +175,7 @@ describe('HTTP Connector', () => {
     const structured = logger.createStructuredLog('checkout', { orderId: 'ord_1' });
     structured.info('started');
     structured.emit({ status: 200 });
+    await logger.flush();
 
     expect(emitted).toHaveLength(4);
     expect(emitted.map((entry) => entry.name)).toEqual([
@@ -211,7 +212,7 @@ describe('HTTP Connector', () => {
     await logger.shutdown();
   });
 
-  it('does not auto-forward regular Blyp logs in manual mode', () => {
+  it('does not auto-forward regular Blyp logs in manual mode', async () => {
     const emitted: HTTPNormalizedRecord[] = [];
     setHTTPTestHooks({
       createTransport: () => ({
@@ -239,6 +240,7 @@ describe('HTTP Connector', () => {
     });
 
     logger.info('manual-mode');
+    await logger.flush();
 
     expect(emitted).toHaveLength(0);
   });
@@ -317,7 +319,7 @@ describe('HTTP Connector', () => {
     expect(String(errors[0]?.[0] ?? '')).toContain('HTTP target "webhook"');
   });
 
-  it('prefers headers.Authorization over auth', () => {
+  it('prefers headers.Authorization over auth', async () => {
     const captured: string[] = [];
     setHTTPTestHooks({
       createTransport: (config) => {
@@ -349,6 +351,7 @@ describe('HTTP Connector', () => {
     });
 
     logger.info('hello');
+    await logger.flush();
 
     expect(captured).toEqual(['Api-Token explicit']);
   });
