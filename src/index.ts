@@ -143,6 +143,7 @@ interface NestFrameworkModule {
   BlypModule: object;
 }
 
+export { getActiveRequestTraceId } from './frameworks/shared/request-context';
 export { createBaseLogger, CUSTOM_LEVELS } from './core/logger';
 export type { BlypLogger } from './core/logger';
 export type {

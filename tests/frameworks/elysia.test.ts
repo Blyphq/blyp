@@ -1,7 +1,9 @@
+import { Elysia } from 'elysia';
+import pino from 'pino';
 import fs from 'fs';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { createStructuredLog } from '../../src';
+import { createStructuredLog, getActiveRequestTraceId } from '../../src';
 import { createElysiaLogger } from '../../src/frameworks/elysia';
 import type { ElysiaContext } from '../../src/types/frameworks/elysia';
 import { resetConfigCache } from '../../src/core/config';
@@ -23,6 +25,157 @@ describe('Elysia Integration', () => {
     process.chdir(originalCwd);
     fs.rmSync(tempDir, { recursive: true, force: true });
     resetConfigCache();
+  });
+
+  it('logs the actual Elysia response exactly once, including refused sign-ins and handled errors', async () => {
+    const plugin = createElysiaLogger({
+      pretty: false,
+      logDir: tempDir,
+      customProps: ({ blypTraceId }) => ({ requestId: blypTraceId }),
+    });
+    const app = new Elysia().use(plugin)
+      .onRequest(({ path }) => {
+        if (path === '/early') return new Response('refused', { status: 429 });
+      })
+      .onError(({ path }) => {
+        if (path === '/handled') return new Response('refused', { status: 403 });
+      })
+      .post('/signin', async () => new Response('slow down', { status: 429 }))
+      .get('/unauthorized', () => Response.json({}, { status: 401 }))
+      .get('/redirect', () => Response.redirect('http://localhost/ok'))
+      .get('/body', () => ({ status: 429 }))
+      .get('/created', ({ set }) => { set.status = 201; return 'ok'; })
+      .get('/handled', () => { throw new Error('handled'); })
+      .get('/thrown', () => { throw new Error('failed'); });
+
+    const cases = [
+      ['/signin', 429], ['/unauthorized', 401], ['/redirect', 302], ['/body', 200],
+      ['/early', 429], ['/created', 201], ['/handled', 403], ['/thrown', 500], ['/missing', 404],
+    ] as const;
+    const responses = await Promise.all(cases.map(([path]) => app.handle(
+      new Request('http://localhost' + path, { method: path === '/signin' ? 'POST' : 'GET' })
+    )));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await plugin.decorator.log.flush();
+    const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
+    for (const [i, [url, status]] of cases.entries()) {
+      const response = responses[i]!;
+      expect(response.status).toBe(status);
+      const rows = records.filter(row => (row.data as { url: string }).url === url);
+      expect(rows).toHaveLength(1);
+      const id = response.headers.get('x-blyp-trace-id');
+      expect(id).toBeString();
+      expect(rows[0]?.data).toMatchObject({
+        type: status >= 400 ? 'http_error' : 'http_request', statusCode: status, requestId: id,
+      });
+      expect(rows[0]?.traceId).toBe(id);
+    }
+    expect(records).toHaveLength(cases.length);
+  });
+
+  for (const aot of [true, false]) {
+    it(`starts the request context before an early auth refusal (aot=${aot})`, async () => {
+      const plugin = createElysiaLogger({
+        pretty: false, logDir: tempDir, requestDetails: 'minimal',
+        customProps: () => ({ requestId: getActiveRequestTraceId() }),
+      });
+      let authId: string | undefined;
+      const app = new Elysia({ aot }).use(plugin)
+        .onRequest(async () => {
+          await Bun.sleep(5);
+          authId = getActiveRequestTraceId();
+          return new Response('rate limited', { status: 429 });
+        })
+        .post('/auth', () => 'ok');
+      const response = await app.handle(new Request('http://localhost/auth', { method: 'POST' }));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await plugin.decorator.log.flush();
+      expect(response.status).toBe(429);
+      expect(authId).toBeString();
+      expect(authId).toBe(response.headers.get('x-blyp-trace-id') ?? undefined);
+      expect(getActiveRequestTraceId()).toBeUndefined();
+      const records = readJsonLines(path.join(tempDir, 'log.ndjson'));
+      expect(records).toHaveLength(1);
+      expect(records[0]?.data).toMatchObject({ statusCode: 429, requestId: authId });
+      expect((records[0]?.data as { responseTime: number }).responseTime).toBeGreaterThan(0);
+    });
+
+    it(`shares one ID with Pino per overlapping request (aot=${aot})`, async () => {
+      const application: Array<{ msg: string; requestId?: string }> = [];
+      const log = pino({
+        mixin() {
+          const requestId = getActiveRequestTraceId();
+          return requestId ? { requestId } : {};
+        },
+      }, { write(line) { application.push(JSON.parse(line)); } });
+      const app = new Elysia({ aot }).use(createElysiaLogger({
+        pretty: false, file: { enabled: false }, requestDetails: 'minimal',
+        customProps: ({ blypTraceId }) => ({ requestId: blypTraceId }),
+      })).get('/auth/:id', async ({ path }) => {
+        log.info('start ' + path);
+        await new Promise<void>(resolve => setImmediate(resolve));
+        log.info('end ' + path);
+        return new Response('no', { status: 429 });
+      });
+      const requests: Array<{ msg: string; data: { requestId: string } }> = [];
+      const paths = Array.from({ length: 16 }, (_, i) => '/auth/' + i);
+      const write = process.stdout.write;
+      log.info('startup');
+      process.stdout.write = ((chunk: string | Uint8Array) => {
+        requests.push(JSON.parse(String(chunk)));
+        return true;
+      }) as typeof process.stdout.write;
+      try {
+        const responses = await Promise.all(paths.map(path => app.handle(new Request('http://localhost' + path))));
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(requests).toHaveLength(paths.length);
+        const ids = responses.map(response => response.headers.get('x-blyp-trace-id'));
+        expect(new Set(ids).size).toBe(paths.length);
+        for (const [i, path] of paths.entries()) {
+          expect(ids[i]).toBeString();
+          expect(requests.find(row => row.msg.includes('429 ' + path + ' '))?.data.requestId).toBe(ids[i]!);
+          for (const stage of ['start', 'end']) {
+            expect(application.find(row => row.msg === stage + ' ' + path)?.requestId).toBe(ids[i]!);
+          }
+        }
+      } finally {
+        process.stdout.write = write;
+      }
+      log.info('shutdown');
+      expect(application[0]).not.toHaveProperty('requestId');
+      expect(application.at(-1)).not.toHaveProperty('requestId');
+    });
+  }
+
+  it('keeps returned refusals when 2xx logging is sampled out and respects logErrors', async () => {
+    for (const logErrors of [true, false]) {
+      const seen: string[] = [];
+      const plugin = createElysiaLogger({
+        pretty: false, file: { enabled: false }, requestSampleRate: 0, logErrors,
+      });
+      const app = new Elysia().use(plugin)
+        .get('/refused', () => new Response('no', { status: 429 }))
+        .get('/ok', () => 'ok')
+        .get('/thrown', () => { throw new Error('failed'); });
+      const write = process.stdout.write;
+      process.stdout.write = ((chunk: string | Uint8Array) => {
+        seen.push(JSON.parse(String(chunk)).msg);
+        return true;
+      }) as typeof process.stdout.write;
+      try {
+        for (const path of ['/refused', '/ok', '/thrown']) {
+          await app.handle(new Request('http://localhost' + path));
+        }
+        await new Promise<void>(resolve => setImmediate(resolve));
+      } finally {
+        process.stdout.write = write;
+      }
+      expect(seen).toHaveLength(logErrors ? 2 : 0);
+      if (logErrors) {
+        expect(seen.some(line => line.includes('429 /refused'))).toBe(true);
+        expect(seen.some(line => line.includes('500 /thrown'))).toBe(true);
+      }
+    }
   });
 
   for (const [pretty, level] of [[true, 'info'], [false, 'info'], [false, 'debug']] as const) {

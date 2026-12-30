@@ -22,6 +22,7 @@ import {
   resolveRequestAuthContext,
   resolveRequestStatus,
   resolveServerLogger,
+  runWithRequestContext,
   setActiveRequestTraceId,
   shouldSkipAutoLogging,
   shouldSkipErrorLogging,
@@ -32,27 +33,92 @@ export function createElysiaLogger(
 ): ElysiaLoggerPlugin {
   const shared = resolveServerLogger(config);
 
-  // Keep the implementation value opaque so declaration emit does not expose
-  // Elysia's concrete type through this public factory.
-  const matchedRoutes = new WeakMap<Request, string>();
-  const plugin = new Elysia({ name: 'logger' })
-    .wrap((handler, request) => (...args: unknown[]) => withRequestTelemetry(shared, request, async () => handler(...args), () => matchedRoutes.get(request)))
-    .decorate('log', shared.logger)
-    .derive({ as: 'scoped' }, async (ctx) => {
-      enterRequestContext();
-      const traceId = createRequestTraceId();
-      setActiveRequestTraceId(traceId);
-      const requestContext = ctx as unknown as ElysiaContext & {
-        blypStructuredLogEmitted?: boolean;
-      };
+  type LogContext = ElysiaContext & { blypStructuredLogEmitted?: boolean };
+  type RequestState = { route?: string; status?: number; earlyContext?: LogContext };
+  const requests = new WeakMap<Request, RequestState>();
 
-      if (typeof requestContext.route === 'string') matchedRoutes.set(requestContext.request, requestContext.route);
-      requestContext.blypStructuredLogEmitted = false;
+  async function logResponse(ctx: LogContext, finalStatus?: number) {
+    const path = ctx.path || extractPathname(ctx.request.url);
+    const response = ctx.responseValue ?? ctx.response;
+    const statusCode = finalStatus ?? (response instanceof Response
+      ? response.status
+      : resolveRequestStatus(ctx, 200, 500));
+    const isError = isErrorStatus(statusCode);
+    // Thrown errors follow logErrors independently of autoLogging.
+    const error = typeof ctx.error === 'function' ? undefined : ctx.error;
+    if (
+      ctx.blypStructuredLogEmitted ||
+      (!(isError && error) && shouldSkipAutoLogging(shared, ctx, path)) ||
+      (isError && shouldSkipErrorLogging(shared, path))
+    ) {
+      await flushServerLoggerSafely(shared);
+      return;
+    }
+
+    const responseTime = Math.round(performance.now() - (ctx.startTime ?? performance.now()));
+    const request = createRequestLike(ctx.request.method, ctx.request.url, ctx.request.headers);
+    const props = resolveAdditionalProps(shared, ctx);
+    if (isError) {
+      emitHttpErrorLog(
+        shared.logger, shared.level, request, path, statusCode, responseTime,
+        error, props, { error }
+      );
+    } else {
+      emitHttpRequestLog(shared.logger, shared.level, request, path, statusCode, responseTime, props);
+    }
+    await flushServerLoggerSafely(shared);
+  }
+
+  const plugin = new Elysia({ name: 'logger' })
+    .wrap((handler, request) => (...args: unknown[]) => withRequestTelemetry(
+      shared,
+      request,
+      () => runWithRequestContext(async () => {
+        const state: RequestState = {};
+        requests.set(request, state);
+        const response = await handler(...args);
+        // set.status can still be 200 for a refused sign-in. Application error
+        // handlers may also replace the response without updating the context.
+        if (response instanceof Response) state.status = response.status;
+        const early = state.earlyContext;
+        if (early) {
+          // An onRequest rejection skips derive and may skip afterResponse.
+          setImmediate(() => {
+            void logResponse(early, state.status).catch(() => {
+              console.warn('[Blyp] Failed to log an early Elysia response.');
+            });
+          });
+        }
+        return response;
+      }),
+      () => requests.get(request)?.route
+    ))
+    .decorate('log', shared.logger)
+    .onRequest(({ request }) => {
+      // Dynamic Elysia skips wrap. Yield once so the next hook can enter its
+      // own async context without leaking the ID back to the caller.
+      if (!requests.has(request)) return Promise.resolve();
+    })
+    .onRequest((ctx) => {
+      const requestContext = ctx as unknown as LogContext;
+      const state = requests.get(requestContext.request);
+      if (state) state.earlyContext = requestContext;
+      else enterRequestContext();
+      const traceId = createRequestTraceId();
+      requestContext.startTime = performance.now();
       requestContext.blypTraceId = traceId;
-      requestContext.set.headers = {
-        ...(requestContext.set.headers ?? {}),
-        [BLYP_TRACE_HEADER]: traceId,
-      };
+      requestContext.set.headers ??= {};
+      requestContext.set.headers[BLYP_TRACE_HEADER] = traceId;
+      setActiveRequestTraceId(traceId);
+    })
+    .derive({ as: 'scoped' }, async (ctx) => {
+      const requestContext = ctx as unknown as LogContext;
+      const state = requests.get(requestContext.request);
+      if (state) {
+        state.earlyContext = undefined;
+        if (typeof requestContext.route === 'string') state.route = requestContext.route;
+      }
+      requestContext.blypStructuredLogEmitted = false;
 
       await resolveRequestAuthContext({
         config: shared,
@@ -62,6 +128,7 @@ export function createElysiaLogger(
       });
 
       return {
+        // Keep the existing timing boundary for matched routes.
         startTime: performance.now(),
         log: createRequestScopedLogger(shared.logger, {
           resolveStructuredFields: () => ({
@@ -76,83 +143,10 @@ export function createElysiaLogger(
       };
     })
     .onAfterResponse({ as: 'scoped' }, async (ctx) => {
-      const requestContext = ctx as unknown as ElysiaContext;
-      const path = requestContext.path || extractPathname(requestContext.request.url);
-      if ((requestContext as ElysiaContext & { blypStructuredLogEmitted?: boolean }).blypStructuredLogEmitted) {
-        await flushServerLoggerSafely(shared);
-        return;
-      }
-      if (shouldSkipAutoLogging(shared, requestContext, path)) {
-        await flushServerLoggerSafely(shared);
-        return;
-      }
-
-      const responseTime = Math.round(performance.now() - (requestContext.startTime ?? performance.now()));
-      const statusCode = resolveRequestStatus(requestContext, 200, 500);
-      if (isErrorStatus(statusCode)) {
-        if (shouldSkipErrorLogging(shared, path)) {
-          return;
-        }
-        emitHttpErrorLog(
-          shared.logger,
-          shared.level,
-          createRequestLike(requestContext.request.method, requestContext.request.url, requestContext.request.headers),
-          path,
-          statusCode,
-          responseTime,
-          requestContext.error,
-          resolveAdditionalProps(shared, requestContext),
-          {
-            error: requestContext.error,
-          }
-        );
-        await flushServerLoggerSafely(shared);
-        return;
-      }
-
-      emitHttpRequestLog(
-        shared.logger,
-        shared.level,
-        createRequestLike(requestContext.request.method, requestContext.request.url, requestContext.request.headers),
-        path,
-        statusCode,
-        responseTime,
-        resolveAdditionalProps(shared, requestContext)
-      );
-      await flushServerLoggerSafely(shared);
-    })
-    .onError({ as: 'scoped' }, async (ctx) => {
-      const requestContext = ctx as unknown as ElysiaContext;
-      const path = requestContext.path || extractPathname(requestContext.request.url);
-      if ((requestContext as ElysiaContext & { blypStructuredLogEmitted?: boolean }).blypStructuredLogEmitted) {
-        await flushServerLoggerSafely(shared);
-        return;
-      }
-      if (shouldSkipErrorLogging(shared, path)) {
-        await flushServerLoggerSafely(shared);
-        return;
-      }
-      const responseTime = Math.round(performance.now() - (requestContext.startTime ?? performance.now()));
-      const statusCode = resolveRequestStatus(requestContext, 200, 500, true);
-
-      try {
-        requestContext.set!.status = statusCode;
-      } catch {}
-
-      emitHttpErrorLog(
-        shared.logger,
-        shared.level,
-        createRequestLike(requestContext.request.method, requestContext.request.url, requestContext.request.headers),
-        path,
-        statusCode,
-        responseTime,
-        requestContext.error,
-        resolveAdditionalProps(shared, requestContext),
-        {
-          error: requestContext.error,
-        }
-      );
-      await flushServerLoggerSafely(shared);
+      const requestContext = ctx as unknown as LogContext;
+      const state = requests.get(requestContext.request);
+      if (state?.earlyContext) return;
+      await logResponse(requestContext, state?.status);
     });
 
   if (shared.resolvedClientLogging) {
