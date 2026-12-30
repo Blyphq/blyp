@@ -126,10 +126,16 @@ import { Elysia } from 'elysia';
 import { createLogger } from '@blyp/core/elysia';
 
 const app = new Elysia()
-  .use(createLogger({ level: 'info', autoLogging: true }))
+  .use(createLogger({
+    level: 'info',
+    autoLogging: true,
+    customProps: ({ blypTraceId }) => ({ requestId: blypTraceId }),
+  }))
   .get('/', () => 'Hello World')
   .listen(3000);
 ```
+
+The request ID appears on the console even with `file: { enabled: false }`. For [high-volume Elysia logging](docs/README.md#elysia), use `requestDetails: 'minimal'` to skip client details and caller lookup. An [existing Pino logger](docs/README.md#share-a-request-id-with-an-existing-pino-logger) can read the same ID with `getActiveRequestTraceId()`. File writes and rotation run asynchronously. See [file logging](docs/README.md#file-logging) for flushing and worker configuration.
 
 See the [framework integration docs](docs/README.md#framework-integrations) for the full adapter matrix and framework-specific examples.
 

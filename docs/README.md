@@ -1542,15 +1542,58 @@ const app = new Elysia()
   .use(createLogger({
     level: 'debug',
     autoLogging: true,
-    customProps: (ctx) => ({ 
-      userId: ctx.headers['user-id'],
-      requestId: crypto.randomUUID()
-    })
+    customProps: ({ blypTraceId }) => ({ requestId: blypTraceId })
   }))
   .get('/', () => 'Hello World')
   .get('/users', () => ({ users: [] }))
   .listen(3000);
 ```
+
+Register Blyp before authentication hooks and routes. Blyp reads the returned HTTP response, so a sign-in handler that returns `new Response('Slow down', { status: 429 })` logs a 429 even when `set.status` is still 200. A JSON body such as `{ status: 429 }` alone does not set the HTTP status. You can leave response handling to your application.
+
+By default, automatic request and error lines show all fields returned by `customProps`, even with `file: { enabled: false }`. Pretty output appends the redacted fields on the same line. With `pretty: false`, Pino puts them under `data`. For automatic HTTP lines, `consoleCustomProps` selects top-level keys. Use `[]` to hide them all. The selection leaves files, connector records and explicit structured logs unchanged.
+
+#### Share a request ID with an existing Pino logger
+
+For console-only logging, add the mixin once where you create your application logger. Register the plugin before your routes. Existing calls to that Pino instance can stay as they are.
+
+```typescript
+import { Elysia } from 'elysia';
+import { createLogger, getActiveRequestTraceId } from '@blyp/core/elysia';
+import pino from 'pino';
+
+const log = pino({
+  mixin() {
+    const requestId = getActiveRequestTraceId();
+    return requestId ? { requestId } : {};
+  },
+});
+
+const plugin = createLogger({
+  pretty: false,
+  file: { enabled: false },
+  requestDetails: 'minimal',
+  customProps: ({ blypTraceId }) => ({ requestId: blypTraceId }),
+  consoleCustomProps: ['requestId'],
+});
+
+const app = new Elysia().use(plugin).get('/account', () => {
+  log.info('Loading account');
+  return 'ok';
+});
+```
+
+Search for the value of the `x-blyp-trace-id` response header. It appears in `data.requestId` on Blyp's JSON access line and in `requestId` on Pino lines from the same request. The helper reads the active async context and returns `undefined` outside it. If the app already assigns IDs, use the same source in both loggers to avoid recording two IDs. When OpenTelemetry supplies an active trace, several requests may share its trace ID.
+
+For high-volume access logs, `requestDetails: 'minimal'` can offset the extra bytes of the ID by omitting the caller field in the console. Actual savings depend on the caller path, ID length and output format.
+
+Minimal records keep the method, path, status, timing, trace context, custom fields and error details. They omit the automatic header snapshot, IP, user agent, other client details and logger call site. Use the default `'full'` if downstream queries rely on those fields. Manual logs still capture the caller. Separate exception reporting integrations can collect their own request metadata.
+
+By default, `requestSampleRate` is `1`. Set it to `0.1` to keep about one in ten automatic 2xx records. Sampling applies to console, storage and automatic forwarding. Redirects, errors, explicit logs and structured events still follow their usual logging rules. A sampled-out success leaves no access log to look up by request ID. Use the default when every request must be traceable.
+
+To compare [file writer options](#file-writer-options), run `bun scripts/benchmark-elysia-logging.ts` in the SDK checkout. Pass profile names to run a subset, such as `full isolated minimal`. The benchmark runs five Bun processes with 3,000 in-process requests each, including 150 HTTP errors overall. It discards stdout and measures through shutdown. It verifies unique request IDs, error records and archive readability. Sampled runs check the observed rate and every error ID.
+
+The table reports medians over five runs. `requestsMs` ends after the final after-response hooks and `totalMs` includes draining queued work. `p99BatchMs` measures batches of 50 requests. `peakMiB` is the highest observed RSS of any single process at batch boundaries. Compare `minimal-plain` with `pino-plain` for an uncompressed, unrotated reference. Pino writes a basic access record per request and omits Blyp tracing, redaction and the second error file.
 
 ### Hono
 
@@ -2205,6 +2248,10 @@ interface ServerLoggerConfig<Context> {
     enabled?: boolean;
     dir?: string;
     archiveDir?: string;
+    maxPendingBytes?: number;
+    workerId?: string;
+    persistent?: boolean;
+    worker?: boolean;
     format?: 'ndjson';
     rotation?: {
       enabled?: boolean;
@@ -2215,6 +2262,9 @@ interface ServerLoggerConfig<Context> {
   };
   autoLogging?: boolean | { ignore?: (ctx: Context) => boolean };
   customProps?: (ctx: Context) => Record<string, unknown>;
+  consoleCustomProps?: readonly string[];
+  requestDetails?: 'full' | 'minimal';
+  requestSampleRate?: number;
   logErrors?: boolean;
   clientLogging?: boolean | {
     path?: string;
@@ -2324,6 +2374,14 @@ Logs are automatically written to `logs/`:
 
 Client-ingested events are written into the same `log.ndjson` stream, with the original client payload stored under `data`.
 
+Blyp queues writes in memory and appends batches asynchronously. It checks the active file size before appending and streams gzip compression after rotation. Workers on the same machine can share a local log directory when they use the same rotation settings and this version of the writer. They coordinate appends and rotation with a temporary lock directory per stream. Each worker preserves the order of its own records.
+
+Call `await logger.flush()` before reading files and `await logger.shutdown()` in each worker before a forced exit. Check the returned status for failures or timeouts. An abrupt exit can lose queued records. With Elysia, keep the plugin instance returned by `createLogger()` and use `await plugin.decorator.log.shutdown()` during graceful shutdown.
+
+If a worker dies during rotation, the next writer can reclaim its abandoned lock after 30 seconds. An interrupted compression can leave a `.ndjson.pending` file containing the original NDJSON and a partial `.gz.tmp` file. Check for a completed `.gz` archive before recovering the original file.
+
+Each stream buffers up to 16 MiB per logger by default. Set `file.maxPendingBytes` to tune this limit. If a record would exceed the limit, Blyp drops that file write, warns and reports a failed flush. Console output and other destinations continue independently.
+
 Defaults:
 - Rotation is enabled
 - Each active file rotates at `10 MB`
@@ -2344,6 +2402,23 @@ const logger = createStandaloneLogger({
       compress: true
     }
   }
+});
+```
+
+### File writer options
+
+The default writer shares the active files, opens them per batch and runs in the application process. All three options below are independent and off by default.
+
+- Set `file.workerId` to a unique, stable slot such as `'2'` in each application worker. This worker writes `logs/worker-2/log.ndjson`, `logs/worker-2/log.error.ndjson` and its own archives. A custom archive directory also gets a `worker-2` subdirectory. IDs accept 1–64 ASCII letters, digits, underscores or hyphens. Collect all worker directories and budget retention per worker. Reusing a slot across restarts avoids accumulating directories.
+- Set `file.persistent: true` to reuse open file handles. Blyp checks the file identity before each batch and reopens the handle if another writer rotated the file. Shutdown closes both handles. This can cost more than reopening per batch on some filesystems.
+- Set `file.worker: true` to try a dedicated thread for file serialization, writing and compression. The application still builds and redacts records, writes to Pino and forwards to connectors. Each logger starts an extra thread. Its transfer queue is limited to 4,096 records in addition to the file byte limit. Overflow drops new file records and reports a failed flush. Use a long-lived logger and await shutdown. Bundlers must preserve the SDK's `dist/file-worker.js` beside the server entry point.
+
+```typescript
+// Assign WORKER_ID separately to each process, for example 0 through 4.
+const plugin = createLogger({
+  pretty: false,
+  file: { workerId: process.env.WORKER_ID },
+  customProps: ({ blypTraceId }) => ({ requestId: blypTraceId }),
 });
 ```
 
