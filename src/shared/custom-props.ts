@@ -1,3 +1,4 @@
+import { normalizeLogValue } from './log-value';
 import { createWarnOnceLogger } from './once';
 
 const warnOnce = createWarnOnceLogger();
@@ -15,13 +16,18 @@ export function readCustomProps<Ctx>(
   try {
     const props = callback(ctx);
     // This hook is synchronous. Handle accidental async callbacks from JS too.
-    if (typeof props?.then === 'function') {
-      void Promise.resolve(props).catch(warn);
+    if (props instanceof Promise) {
+      void props.catch(warn);
       warn();
       return {};
     }
-    // Read enumerable getters inside the error boundary.
-    return { ...props };
+    // Snapshot nested getters here too, before redaction and serialization.
+    const fields = { ...props };
+    for (const key of Object.keys(fields)) {
+      const value = fields[key];
+      if (value && typeof value === 'object') fields[key] = normalizeLogValue(value);
+    }
+    return fields;
   } catch {
     warn();
     return {};

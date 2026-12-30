@@ -27,7 +27,7 @@ function isMissingModuleError(error: unknown): boolean {
 }
 
 function resolvePinoPrettyFactory(moduleValue: unknown): PinoPrettyFactory | null {
-  if (typeof moduleValue === 'function' && 'prettyFactory' in moduleValue) {
+  if (typeof moduleValue === 'function' && 'prettyFactory' in moduleValue && typeof moduleValue.prettyFactory === 'function') {
     return moduleValue as PinoPrettyFactory;
   }
 
@@ -36,7 +36,7 @@ function resolvePinoPrettyFactory(moduleValue: unknown): PinoPrettyFactory | nul
   }
 
   const defaultExport = 'default' in moduleValue ? moduleValue.default : undefined;
-  return typeof defaultExport === 'function' && 'prettyFactory' in defaultExport
+  return typeof defaultExport === 'function' && 'prettyFactory' in defaultExport && typeof defaultExport.prettyFactory === 'function'
     ? defaultExport as PinoPrettyFactory
     : null;
 }

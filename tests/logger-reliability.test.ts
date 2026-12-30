@@ -10,7 +10,8 @@ import { createStandaloneLogger } from '../src/frameworks/standalone';
 import { listen } from './helpers/http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createElysiaLogger } from '../src/frameworks/elysia';
+import { readCustomProps } from '../src/shared/custom-props';
+import { createElysiaLogger, getActiveRequestTraceId } from '../src/frameworks/elysia';
 import { createHonoLogger } from '../src/frameworks/hono';
 import { createWorkersLogger, initWorkersLogger } from '../src/frameworks/workers';
 import { makeTempDir, readJsonLines, waitForFileFlush } from './helpers/fs';
@@ -25,6 +26,29 @@ describe('access log delivery', () => {
   });
 
   for (const aot of [true, false]) {
+    it('waits for the active handler and keeps its trace ID (aot=' + aot + ')', async () => {
+      const entered = Promise.withResolvers<void>();
+      const resume = Promise.withResolvers<void>();
+      let activeId: string | undefined;
+      const plugin = createElysiaLogger({ pretty: false, logDir: dir });
+      const app = new Elysia({ aot }).use(plugin).get('/active', async () => {
+        entered.resolve();
+        await resume.promise;
+        activeId = getActiveRequestTraceId();
+        return 'ok';
+      });
+      const response = app.handle(new Request('http://localhost/active'));
+      await entered.promise;
+      const shutdown = plugin.decorator.log.shutdown();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      resume.resolve();
+      const id = (await response).headers.get('x-blyp-trace-id');
+      expect(id).toBeString();
+      expect(activeId).toBe(id ?? undefined);
+      expect((await shutdown).status).toBe('delivered');
+      expect(readJsonLines(path.join(dir, 'log.ndjson'))).toMatchObject([{ traceId: id }]);
+    });
+
     it('drains matched and early Elysia refusals without a caller delay (aot=' + aot + ')', async () => {
       const plugin = createElysiaLogger({ pretty: false, logDir: dir });
       const app = new Elysia({ aot })
@@ -120,6 +144,14 @@ describe('access log delivery', () => {
       expect((rows[0]?.data as { responseTime: number }).responseTime).toBeGreaterThanOrEqual(0);
     });
   }
+
+  it('isolates nested getters and preserves synchronous fields named then', () => {
+    let called = false;
+    const props = readCustomProps(() => ({ then() { called = true; }, requestId: 'ok' }), {});
+    expect(props.requestId).toBe('ok');
+    expect(called).toBe(false);
+    expect(readCustomProps(() => ({ nested: { get value() { throw Error('failed'); } } }), {})).toEqual({});
+  });
 
   it('retains HTTP records if a customProps callback throws', async () => {
     const app = new Hono();

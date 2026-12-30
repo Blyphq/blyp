@@ -4,7 +4,7 @@ import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { createStructuredLog } from '../src';
 import { resolveConfig, resetConfigCache } from '../src/core/config';
-import { RotatingFileLogger, type LogRecord } from '../src/core/file-logger';
+import { resolveFileLoggerConfig, RotatingFileLogger, type LogRecord } from '../src/core/file-logger';
 import { readLogFile, formatLogRecord } from '../src/core/log-reader';
 import { createBaseLogger } from '../src/core/logger';
 import {
@@ -79,6 +79,30 @@ describe('Structured File Logging', () => {
     expect(readJsonLines(path.join(tempDir, 'log.ndjson')).map(row => row.message)).toEqual(['first', 'last']);
   });
 
+  it('keeps a finite queue limit and preserves a zero-byte limit', () => {
+    for (const maxPendingBytes of [NaN, Infinity, -1]) {
+      const resolved = resolveFileLoggerConfig(resolveConfig({ file: { maxPendingBytes } }));
+      expect(resolved.maxPendingBytes).toBe(16 * 1024 * 1024);
+    }
+    expect(resolveFileLoggerConfig(resolveConfig({ file: { maxPendingBytes: 0 } })).maxPendingBytes).toBe(0);
+  });
+
+  it('leaves a slow live writer in control even after the stale interval', async () => {
+    const lock = path.join(tempDir, 'log.ndjson.lock');
+    const token = path.join(lock, process.pid + '-abcdef');
+    fs.mkdirSync(token, { recursive: true });
+    fs.utimesSync(lock, 0, 0);
+    const logger = createStandaloneLogger({ pretty: false, logDir: tempDir });
+    logger.info('waiting');
+    const result = await logger.flush({ timeoutMs: 50 });
+    fs.rmdirSync(token);
+    fs.rmdirSync(lock);
+    const shutdown = await logger.shutdown();
+    expect(result?.status).toBe('timed_out');
+    expect(shutdown?.status).toBe('delivered');
+    expect(readJsonLines(path.join(tempDir, 'log.ndjson'))).toHaveLength(1);
+  });
+
   it('releases the shared file while gzip is in progress', async () => {
     const config = resolveConfig({ logDir: tempDir, file: { rotation: { maxSizeBytes: 400 } } });
     const started = Promise.withResolvers<void>();
@@ -105,8 +129,11 @@ describe('Structured File Logging', () => {
       first.write({ ...record, message: 'third' });
       const file = path.join(tempDir, 'log.ndjson');
       // Keep compression paused and wait only for the third append.
-      const deadline = performance.now() + 500;
-      while (readJsonLines(file).length < 3 && performance.now() < deadline) await Bun.sleep(2);
+      const deadline = performance.now() + 4000;
+      while (readJsonLines(file).length < 3) {
+        if (performance.now() >= deadline) throw new Error('Third append stalled while compression was paused');
+        await Bun.sleep(5);
+      }
       expect(readJsonLines(file).map(row => row.message)).toEqual(['first', 'second', 'third']);
       expect(flushed).toBe(false);
     } finally {
@@ -169,6 +196,7 @@ describe('Structured File Logging', () => {
     `;
     const abandonedLock = path.join(tempDir, 'log.ndjson.lock');
     fs.mkdirSync(abandonedLock);
+    fs.mkdirSync(path.join(abandonedLock, '2147483647-abcdef'));
     fs.utimesSync(abandonedLock, 0, 0);
     const workers = Array.from({ length: 5 }, (_, id) => Bun.spawn([process.execPath, '-e', script], {
       cwd: path.resolve(import.meta.dir, '..'),

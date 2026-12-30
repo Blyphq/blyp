@@ -32,39 +32,67 @@ async function statIfPresent(file: string) {
   }
 }
 
-// mkdir is atomic across local processes and Bun workers. Only hold the lock
-// for active file operations, never while streaming a potentially large gzip.
-async function withStreamLock(stream: StreamState, work: () => Promise<void>): Promise<void> {
-  const lock = `${stream.activePath}.lock`;
-  let createdParent = false;
-  while (true) {
-    try {
-      await fs.mkdir(lock);
-      break;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT' && !createdParent) {
-        await fs.mkdir(path.dirname(lock), { recursive: true });
-        createdParent = true;
-        continue;
-      }
-      if (code !== 'EEXIST') throw error;
-      const stat = await statIfPresent(lock);
-      if (!stat) continue;
-      // Recover a lock left behind by an abruptly terminated writer.
-      if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) {
-        await fs.rmdir(lock).catch(error => {
-          if (error.code !== 'ENOENT') throw error;
-        });
-        continue;
-      }
-      await new Promise(resolve => setTimeout(resolve, 2 + Math.random() * 5));
-    }
-  }
+// Remove only the exact marker of a dead local process. A stalled live
+// process, a reused PID or a permission error must never permit a takeover.
+async function reclaimAbandonedLock(lock: string): Promise<void> {
   try {
-    return await work();
-  } finally {
+    const owners = await fs.readdir(lock);
+    for (const owner of owners) {
+      const match = /^([1-9]\d*)-[a-zA-Z0-9]+$/.exec(owner);
+      if (!match) throw new Error('Unexpected entry in log lock: ' + lock);
+      try {
+        process.kill(Number(match[1]), 0);
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return;
+      }
+      await fs.rmdir(path.join(lock, owner));
+    }
     await fs.rmdir(lock);
+  } catch (error) {
+    // A competing reclaimer or a new owner may already have won.
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+  }
+}
+
+// Prepare a nonempty directory before the atomic rename. A competing rename
+// cannot replace a nonempty lock. Compression runs after the lock is released.
+async function withStreamLock(stream: StreamState, work: () => Promise<void>): Promise<void> {
+  const lock = stream.activePath + '.lock';
+  let ticket: string;
+  try {
+    ticket = await fs.mkdtemp(lock + '-');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    await fs.mkdir(path.dirname(lock), { recursive: true });
+    ticket = await fs.mkdtemp(lock + '-');
+  }
+  const marker = process.pid + '-' + ticket.slice(lock.length + 1);
+  try {
+    await fs.mkdir(path.join(ticket, marker));
+    while (true) {
+      try {
+        await fs.rename(ticket, lock);
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== 'ENOTEMPTY' && code !== 'EEXIST' && !(process.platform === 'win32' && code === 'EPERM')) throw error;
+        const stat = await statIfPresent(lock);
+        if (!stat) continue;
+        if (Date.now() - stat.mtimeMs > STALE_LOCK_MS) await reclaimAbandonedLock(lock);
+        await new Promise(resolve => setTimeout(resolve, 2 + Math.random() * 5));
+      }
+    }
+    try {
+      return await work();
+    } finally {
+      await fs.rename(lock, ticket);
+    }
+  } finally {
+    await fs.rmdir(path.join(ticket, marker)).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    await fs.rmdir(ticket);
   }
 }
 
@@ -161,12 +189,13 @@ export function resolveFileLoggerConfig(config: BlypConfig): ResolvedFileLoggerC
     ? path.resolve(fileConfig.archiveDir, partition)
     : path.join(dir, 'archive');
   const rotation = fileConfig?.rotation;
+  const limit = fileConfig?.maxPendingBytes ?? 16 * 1024 * 1024;
 
   return {
     enabled: fileConfig?.enabled ?? true,
     dir,
     archiveDir,
-    maxPendingBytes: fileConfig?.maxPendingBytes ?? 16 * 1024 * 1024,
+    maxPendingBytes: Number.isFinite(limit) && limit >= 0 ? limit : 16 * 1024 * 1024,
     persistent: fileConfig?.persistent ?? false,
     rotationEnabled: rotation?.enabled ?? true,
     maxSizeBytes: rotation?.maxSizeBytes ?? 10 * 1024 * 1024,
