@@ -147,6 +147,46 @@ describe('Elysia Integration', () => {
     });
   }
 
+  it('awaits configured auth and isolates scoped loggers across overlapping requests', async () => {
+    const app = createElysiaLogger({
+      pretty: false, logDir: tempDir, requestDetails: 'minimal',
+      auth: {
+        betterAuth: {
+          api: {
+            async getSession({ headers }) {
+              await Promise.resolve();
+              return { user: { id: (headers as Headers).get('x-user') }, session: { id: 'session' } };
+            },
+          },
+        },
+      },
+      customProps: ({ path }) => ({ routePath: path }),
+    });
+    const loggers = new Set<typeof rootLogger>();
+    app.get('/user/:id', async ({ log, path }: { log: typeof rootLogger; path: string }) => {
+      loggers.add(log);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      log.child({ scope: path }).createStructuredLog(path).emit({ status: 200 });
+      return 'ok';
+    });
+    const ids = ['alice', 'bob'];
+    const responses = await Promise.all(ids.map(id => app.handle(
+      new Request('http://localhost/user/' + id, { headers: { 'x-user': id } })
+    )));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    await app.decorator.log.shutdown();
+    const rows = readJsonLines(path.join(tempDir, 'log.ndjson'));
+    expect(loggers.size).toBe(2);
+    expect(rows).toHaveLength(2);
+    for (const [i, id] of ids.entries()) {
+      const traceId = responses[i]!.headers.get('x-blyp-trace-id');
+      expect(traceId).toMatch(/^trace_[0-9a-f]{12}$/);
+      expect(rows.find(row => row.traceId === traceId)).toMatchObject({
+        groupId: '/user/' + id, routePath: '/user/' + id, auth: { actor: { id } },
+      });
+    }
+  });
+
   it('keeps returned refusals when 2xx logging is sampled out and respects logErrors', async () => {
     for (const logErrors of [true, false]) {
       const seen: string[] = [];

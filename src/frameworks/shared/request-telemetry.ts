@@ -80,6 +80,7 @@ export function startRequestTelemetry(shared: Pick<ResolvedServerLogger<unknown>
 }
 export async function withRequestTelemetry<T>(shared: Pick<ResolvedServerLogger<unknown>, 'resolvedConfig'>, request: RequestLike, callback: () => Promise<T>, resolveRoute: () => string | undefined = () => undefined): Promise<T> {
   const lifecycle = startRequestTelemetry(shared, request);
+  if (lifecycle === noop) return callback();
   return lifecycle.run(async () => {
     try {
       const value = await callback();

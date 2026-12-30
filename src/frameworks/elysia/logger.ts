@@ -18,12 +18,14 @@ import {
   flushServerLoggerSafely,
   handleClientLogIngestion,
   isErrorStatus,
+  markRequestAuthResolved,
   resolveAdditionalProps,
   resolveRequestAuthContext,
   resolveRequestStatus,
   resolveServerLogger,
   runWithRequestContext,
   setActiveRequestTraceId,
+  shouldAutoFlushServerLogger,
   shouldSkipAutoLogging,
   shouldSkipErrorLogging,
 } from '../shared';
@@ -36,6 +38,7 @@ export function createElysiaLogger(
   type LogContext = ElysiaContext & { blypStructuredLogEmitted?: boolean };
   type RequestState = { route?: string; status?: number; earlyContext?: LogContext };
   const requests = new WeakMap<Request, RequestState>();
+  const autoFlush = shouldAutoFlushServerLogger(shared);
 
   async function logResponse(ctx: LogContext, finalStatus?: number) {
     const path = ctx.path || extractPathname(ctx.request.url);
@@ -51,7 +54,7 @@ export function createElysiaLogger(
       (!(isError && error) && shouldSkipAutoLogging(shared, ctx, path)) ||
       (isError && shouldSkipErrorLogging(shared, path))
     ) {
-      await flushServerLoggerSafely(shared);
+      if (autoFlush) await flushServerLoggerSafely(shared);
       return;
     }
 
@@ -66,7 +69,33 @@ export function createElysiaLogger(
     } else {
       emitHttpRequestLog(shared.logger, shared.level, request, path, statusCode, responseTime, props);
     }
-    await flushServerLoggerSafely(shared);
+    if (autoFlush) await flushServerLoggerSafely(shared);
+  }
+
+  function prepareRoute(requestContext: LogContext) {
+    const state = requests.get(requestContext.request);
+    if (state) {
+      state.earlyContext = undefined;
+      if (typeof requestContext.route === 'string') state.route = requestContext.route;
+    }
+    requestContext.blypStructuredLogEmitted = false;
+  }
+
+  function routeFields(requestContext: LogContext) {
+    return {
+      // Keep the existing timing boundary for matched routes.
+      startTime: performance.now(),
+      log: createRequestScopedLogger(shared.logger, {
+        resolveStructuredFields: () => ({
+          method: requestContext.request.method,
+          path: requestContext.path || extractPathname(requestContext.request.url),
+          ...resolveAdditionalProps(shared, requestContext),
+        }),
+        onStructuredEmit: () => {
+          requestContext.blypStructuredLogEmitted = true;
+        },
+      }),
+    };
   }
 
   const plugin = new Elysia({ name: 'logger' })
@@ -111,37 +140,21 @@ export function createElysiaLogger(
       requestContext.set.headers[BLYP_TRACE_HEADER] = traceId;
       setActiveRequestTraceId(traceId);
     })
-    .derive({ as: 'scoped' }, async (ctx) => {
-      const requestContext = ctx as unknown as LogContext;
-      const state = requests.get(requestContext.request);
-      if (state) {
-        state.earlyContext = undefined;
-        if (typeof requestContext.route === 'string') state.route = requestContext.route;
-      }
-      requestContext.blypStructuredLogEmitted = false;
-
-      await resolveRequestAuthContext({
-        config: shared,
-        ctx: requestContext,
-        request: requestContext.request,
-        source: 'request',
-      });
-
-      return {
-        // Keep the existing timing boundary for matched routes.
-        startTime: performance.now(),
-        log: createRequestScopedLogger(shared.logger, {
-          resolveStructuredFields: () => ({
-            method: requestContext.request.method,
-            path: requestContext.path || extractPathname(requestContext.request.url),
-            ...resolveAdditionalProps(shared, requestContext),
-          }),
-          onStructuredEmit: () => {
-            requestContext.blypStructuredLogEmitted = true;
-          },
-        }),
-      };
-    })
+    .derive({ as: 'scoped' }, shared.resolvedAuth
+      ? async (ctx) => {
+          const requestContext = ctx as unknown as LogContext;
+          prepareRoute(requestContext);
+          await resolveRequestAuthContext({
+            config: shared, ctx: requestContext, request: requestContext.request, source: 'request',
+          });
+          return routeFields(requestContext);
+        }
+      : (ctx) => {
+          const requestContext = ctx as unknown as LogContext;
+          prepareRoute(requestContext);
+          markRequestAuthResolved();
+          return routeFields(requestContext);
+        })
     .onAfterResponse({ as: 'scoped' }, async (ctx) => {
       const requestContext = ctx as unknown as LogContext;
       const state = requests.get(requestContext.request);

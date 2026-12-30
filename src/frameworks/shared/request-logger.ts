@@ -15,11 +15,19 @@ import type { RequestScopedLoggerOptions } from '../../types/frameworks/request-
 
 export type { RequestScopedLoggerOptions } from '../../types/frameworks/request-logger';
 
+// Cache only the logger methods bound to a source and sink. Each request
+// still owns its wrapper, structured callbacks and active context.
+const scopedBases = new WeakMap<BlypLogger, BlypLogger>();
+
 export function createRequestScopedLogger(
   logger: BlypLogger,
   options: RequestScopedLoggerOptions = {}
 ): BlypLogger {
-  const scopedLogger = createLoggerWithSource(logger, 'request-scoped');
+  let scopedLogger = scopedBases.get(logger);
+  if (!scopedLogger) {
+    scopedLogger = createLoggerWithSource(logger, 'request-scoped');
+    scopedBases.set(logger, scopedLogger);
+  }
   const requestScopedLogger = attachLoggerInternals({
     ...scopedLogger,
     createStructuredLog: (
